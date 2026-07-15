@@ -15,7 +15,7 @@ const execFileAsync = promisify(execFile);
 afterEach(async () => { vi.unstubAllGlobals(); await Promise.all(created.splice(0).map((folder) => rm(folder, { recursive: true, force: true }))); });
 
 async function fixture() {
-  const root = await mkdtemp(path.join(os.tmpdir(), "callpilot-tools-")); created.push(root);
+  const root = await mkdtemp(path.join(os.tmpdir(), "dialdo-tools-")); created.push(root);
   const context: ToolContext = { caller: "+13125550101", taskId: "test", userId: "test", workspaceRoot: root, model: "gpt-5.4-nano" };
   return { root, context, tools: createRegistry({ ...config, workspaceRoot: root }) };
 }

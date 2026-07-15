@@ -15,7 +15,7 @@ describe("high-impact safeguards", () => {
     expect(isBrowserHistoryFile("Bookmarks")).toBe(false); expect(isBrowserHistoryFile("places.sqlite")).toBe(false);
   });
   it("publishes unguessable temporary image artifacts and rejects invalid names", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "callpilot-artifact-")); created.push(root); const image = path.join(root, "shot.png"); await writeFile(image, "png");
+    const root = await mkdtemp(path.join(os.tmpdir(), "dialdo-artifact-")); created.push(root); const image = path.join(root, "shot.png"); await writeFile(image, "png");
     const appConfig = { ...config, dataDir: root, publicBaseUrl: "https://voice.example.test" };
     const url = await publishImageArtifact(appConfig, image); const name = path.basename(new URL(url).pathname);
     expect(name).toMatch(/^[a-f0-9]{64}\.png$/); expect(await resolvePublicArtifact(appConfig, name)).toBeTruthy(); expect(await resolvePublicArtifact(appConfig, "../secret.png")).toBeUndefined();

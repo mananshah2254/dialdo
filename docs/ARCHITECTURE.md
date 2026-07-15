@@ -10,7 +10,7 @@ PSTN caller → personal Twilio number → shared control plane hostname
                                   outbound authenticated device WSS
                                              │
                                              ▼
-                                    CallPilot on the user's Mac
+                                    DialDo on the user's Mac
                                orchestrator → plugins → local computer
 ```
 

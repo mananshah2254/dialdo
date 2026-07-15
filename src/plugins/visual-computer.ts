@@ -157,7 +157,7 @@ export function registerVisualComputerTool(registry: ToolRegistry, config: AppCo
       if (process.platform !== "darwin") return { ok: false, summary: "Visual computer control currently requires macOS." };
       if (!hasOpenAI(config)) return { ok: false, summary: "AI access is required for visual computer control." };
       const accessibility = await runAppleScript('tell application "System Events" to get UI elements enabled').catch(() => ({ stdout: "false" }));
-      if (accessibility.stdout.trim() !== "true") return { ok: false, summary: "macOS Accessibility permission is not enabled for the CallPilot Node executable." };
+      if (accessibility.stdout.trim() !== "true") return { ok: false, summary: "macOS Accessibility permission is not enabled for the DialDo Node executable." };
       const goal = String(input.goal ?? "").trim().slice(0, 2000);
       if (!goal) return { ok: false, summary: "A visual task goal is required." };
       const application = String(input.application ?? "").replace(/[\r\n]/g, "").trim().slice(0, 100);
@@ -180,7 +180,7 @@ export function registerVisualComputerTool(registry: ToolRegistry, config: AppCo
       }
       const scopedGoal = application ? `In ${application}: ${goal}` : goal;
       const maxSteps = Math.min(Math.max(Math.round(Number(input.maxSteps) || 8), 1), 12);
-      const folder = path.join(os.tmpdir(), "callpilot-visual"); const shot = path.join(folder, `${process.pid}-${Date.now()}.png`);
+      const folder = path.join(os.tmpdir(), "dialdo-visual"); const shot = path.join(folder, `${process.pid}-${Date.now()}.png`);
       const size = await desktopSize(); const history: string[] = []; const actionKeys: string[] = []; const usage = { input_tokens: 0, output_tokens: 0 };
       let repeatedProposals = 0; let incompleteVerifications = 0;
       await mkdir(folder, { recursive: true });

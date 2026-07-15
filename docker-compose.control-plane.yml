@@ -1,5 +1,5 @@
 services:
-  callpilot-control-plane:
+  dialdo-control-plane:
     build:
       context: .
       dockerfile: Dockerfile.control-plane
@@ -8,7 +8,7 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
-      - callpilot-control-plane-data:/data
+      - dialdo-control-plane-data:/data
 
 volumes:
-  callpilot-control-plane-data:
+  dialdo-control-plane-data:

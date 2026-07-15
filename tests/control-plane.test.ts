@@ -12,7 +12,7 @@ afterEach(async () => { if (directory) await rm(directory, { recursive: true, fo
 
 describe("managed control plane", () => {
   it("enrolls a Mac and accepts only its outbound authenticated relay", async () => {
-    directory = await mkdtemp(path.join(os.tmpdir(), "callpilot-gateway-test-"));
+    directory = await mkdtemp(path.join(os.tmpdir(), "dialdo-gateway-test-"));
     const enrollmentCode = "test-installation-code"; const deviceId = randomUUID(); const deviceToken = randomBytes(32).toString("hex");
     const created = await createControlPlane({
       PORT: 8080, CONTROL_PLANE_PUBLIC_URL: "https://voice.example.com", CONTROL_PLANE_DATA_DIR: directory, BILLING_ENABLED: "false",
@@ -44,7 +44,7 @@ describe("managed control plane", () => {
   });
 
   it("rate-limits repeated invalid access-code attempts", async () => {
-    directory = await mkdtemp(path.join(os.tmpdir(), "callpilot-gateway-rate-limit-test-"));
+    directory = await mkdtemp(path.join(os.tmpdir(), "dialdo-gateway-rate-limit-test-"));
     const created = await createControlPlane({
       PORT: 8080, CONTROL_PLANE_PUBLIC_URL: "https://voice.example.com", CONTROL_PLANE_DATA_DIR: directory, BILLING_ENABLED: "false",
       CONTROL_PLANE_ENROLLMENT_CODE: "correct-installation-code", CONTROL_PLANE_AI_RPM: 10, CONTROL_PLANE_MAX_CALL_SECONDS: 300,
@@ -67,7 +67,7 @@ describe("managed control plane", () => {
   });
 
   it("fails closed after the launch period when a device has no paid subscription", async () => {
-    directory = await mkdtemp(path.join(os.tmpdir(), "callpilot-gateway-entitlement-test-"));
+    directory = await mkdtemp(path.join(os.tmpdir(), "dialdo-gateway-entitlement-test-"));
     const deviceId = randomUUID(); const deviceToken = randomBytes(32).toString("hex");
     const created = await createControlPlane({
       PORT: 8080, CONTROL_PLANE_PUBLIC_URL: "https://voice.example.com", CONTROL_PLANE_DATA_DIR: directory,

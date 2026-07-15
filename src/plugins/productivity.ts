@@ -254,7 +254,7 @@ async function researchTable(config: AppConfig, request: string, maxRows: number
 
 async function writeSpreadsheet(file: string, table: ResearchTable) {
   const imported = await import("exceljs"); const ExcelJS = imported.default;
-  const workbook = new ExcelJS.Workbook(); workbook.creator = "CallPilot"; workbook.created = new Date();
+  const workbook = new ExcelJS.Workbook(); workbook.creator = "DialDo"; workbook.created = new Date();
   const sheet = workbook.addWorksheet("Research", { views: [{ state: "frozen", ySplit: 1 }] });
   sheet.addRow(table.columns); sheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } }; sheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF2563EB" } };
   for (const row of table.rows) sheet.addRow(row);
@@ -268,8 +268,8 @@ async function writeSpreadsheet(file: string, table: ResearchTable) {
 function xmlEscape(value: string) { return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;"); }
 
 async function appendDocx(file: string, text: string, bullet: boolean) {
-  const temporary = await mkdtemp(path.join(os.tmpdir(), "callpilot-docx-")); const unpacked = path.join(temporary, "document");
-  const staged = path.join(path.dirname(file), `.callpilot-${path.basename(file)}-${Date.now()}.docx`);
+  const temporary = await mkdtemp(path.join(os.tmpdir(), "dialdo-docx-")); const unpacked = path.join(temporary, "document");
+  const staged = path.join(path.dirname(file), `.dialdo-${path.basename(file)}-${Date.now()}.docx`);
   try {
     await mkdir(unpacked, { recursive: true });
     const extracted = await run("unzip", ["-qq", file, "-d", unpacked], temporary, 20_000); if (!extracted.ok) throw new Error(`Could not open the Word document: ${extracted.summary}`);
@@ -345,7 +345,7 @@ export function registerProductivityTools(registry: ToolRegistry, config: AppCon
       if (application !== "discord") return { ok: false, summary: "That application is not in the verified installer catalog." };
       const folder = downloadsFolder(context); await mkdir(folder, { recursive: true });
       const destination = await uniqueOutputPath(path.join(folder, "Discord.dmg"));
-      const temporary = path.join(folder, `.callpilot-discord-${Date.now()}-${process.pid}.download`);
+      const temporary = path.join(folder, `.dialdo-discord-${Date.now()}-${process.pid}.download`);
       try {
         const response = await fetch("https://discord.com/api/download?platform=osx", { redirect: "follow", signal: AbortSignal.timeout(180_000) });
         if (!response.ok) throw new Error(`Discord's official download returned ${response.status}.`);

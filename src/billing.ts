@@ -42,9 +42,9 @@ export function billingEntitlement(account: BillingAccount | undefined, config: 
   }
   if (account?.status === "past_due") {
     const graceEnd = new Date(new Date(account.updatedAt).getTime() + config.graceDays * 86_400_000);
-    if (now < graceEnd) return { ...common, allowed: true, state: "grace", message: "Payment needs attention. CallPilot remains active during the grace period." };
+    if (now < graceEnd) return { ...common, allowed: true, state: "grace", message: "Payment needs attention. DialDo remains active during the grace period." };
   }
-  return { ...common, allowed: false, state: "inactive", message: "A $4.99 monthly subscription is required to use CallPilot." };
+  return { ...common, allowed: false, state: "inactive", message: "A $4.99 monthly subscription is required to use DialDo." };
 }
 
 export function billingStatus(account: BillingAccount | undefined, usage: MonthlyUsage, config: BillingConfig, now = new Date()) {
@@ -54,7 +54,7 @@ export function billingStatus(account: BillingAccount | undefined, usage: Monthl
     configured: Boolean(config.stripeSecretKey && config.stripePriceId && config.stripeWebhookSecret),
     usage,
     limits: { aiRequests: config.maxAiRequests, smsMessages: config.maxSmsMessages, callMinutes: config.maxCallMinutes },
-    plan: { name: "CallPilot Personal", interval: "month", dedicatedNumber: true }
+    plan: { name: "DialDo Personal", interval: "month", dedicatedNumber: true }
   };
 }
 

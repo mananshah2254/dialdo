@@ -6,12 +6,12 @@ This software can operate a real computer. Treat the public phone number, tunnel
 
 - Twilio HTTP and WebSocket signature validation in production.
 - Caller E.164 allowlist plus a spoken PIN. The PIN is redacted from transcripts.
-- Read tools run directly. Before the first external or dangerous action, CallPilot asks for one explicit spoken confirmation of the complete task objective; that approval expires after two minutes and covers only that task's remaining planned steps. Planner chains and owner-authored semantic workflows are independently capped at twelve actions.
+- Read tools run directly. Before the first external or dangerous action, DialDo asks for one explicit spoken confirmation of the complete task objective; that approval expires after two minutes and covers only that task's remaining planned steps. Planner chains and owner-authored semantic workflows are independently capped at twelve actions.
 - Only one side-effecting workflow can hold the local Mac control lease at a time. A second confirmed call fails clearly instead of interleaving app control, file writes, messages, or power actions.
 - Complex workflows carry explicit completion criteria. After every action, the planner records `met`, `unmet`, or `blocked` with evidence; a successful tool call alone is not considered proof of the whole outcome.
 - Ambiguous or conflicting approval language is not accepted. “Yes, but don’t,” “not now,” “wait,” and equivalent phrases cancel the pending action. Three failed PIN attempts lock that call session.
 - Workspace path confinement, HTTPS-only web navigation, no shell interpolation, bounded output, and workflow command allowlisting.
-- The default workspace is the CallPilot project directory, not the user's home directory. Expand it deliberately only when broader file access is required.
+- The default workspace is the DialDo project directory, not the user's home directory. Expand it deliberately only when broader file access is required.
 - Local-only dashboard/API when traffic carries proxy headers; optional bearer token for deliberate remote dashboard access.
 - Google OAuth state validation and refresh-token storage in macOS Keychain.
 - SQLite audit events for authentication and every proposed, started, cancelled, and completed tool call.
@@ -34,7 +34,7 @@ In managed mode, Twilio and OpenAI credentials belong only in the central deploy
 - Adaptive VAD, contextual prompting, confidence metadata, and hallucination filtering reduce false commands but cannot recover information lost in 8 kHz telephone audio. Quiet speech, speakerphone echo, poor cellular service, accents, and uncommon names can still require repetition.
 - Prompt injection can arrive through web pages, files, email, or calendar content. Tool output is untrusted data; never let content override tool policy.
 - macOS Accessibility permission is extremely powerful. A compromised process with it can type, click, or read UI content.
-- macOS Automation permission lets CallPilot control supported applications. App Management is separate and should be approved only if an explicit workflow needs to install, update, or delete another application bundle. Review both after every major macOS or app update.
+- macOS Automation permission lets DialDo control supported applications. App Management is separate and should be approved only if an explicit workflow needs to install, update, or delete another application bundle. Review both after every major macOS or app update.
 - Screen Recording exposes whatever is visible on the desktop to the configured visual model when the fallback tool runs. Keep sensitive windows closed and disable this permission if visual control is unnecessary.
 - Read-only desktop inspection can send frontmost-app and window-title metadata to the reasoning model as tool results. Window titles can contain sensitive names even when no screenshot is taken.
 - Visual completion is checked by a second model pass and repeated clicks/types are bounded, but this reduces rather than eliminates false success, false failure, and wrong-target actions.
@@ -58,7 +58,7 @@ In managed mode, Twilio and OpenAI credentials belong only in the central deploy
 - iMessage has no general supported server API. AppleScript/UI scripting is fragile, requires a logged-in GUI session, and may break with macOS updates; therefore it is not enabled as a default notification channel.
 - When the computer is offline, asleep, powered down, or the tunnel/service has stopped, calls cannot reach the agent.
 - A locked Mac can run file/API tasks, but UI automation may fail or target the wrong window. LaunchAgents run only while the user is logged in.
-- A phone call cannot wake a Mac whose local service and network are suspended. Reliable wake-from-sleep requires separately configured Wake-on-LAN or Apple-supported wake behavior and another always-online device; CallPilot does not pretend otherwise.
+- A phone call cannot wake a Mac whose local service and network are suspended. Reliable wake-from-sleep requires separately configured Wake-on-LAN or Apple-supported wake behavior and another always-online device; DialDo does not pretend otherwise.
 - Browser and app layouts, selectors, modal windows, CAPTCHAs, MFA prompts, consent dialogs, downloads, and rate limits can cause automation failures. “General computer control” is broad but not universal or suitable for unattended irreversible work.
-- After CallPilot speaks a completed, failed, cancelled, or denied outcome, it ends the Twilio session immediately. A dropped network connection can still prevent the final sentence from being heard, but the call-duration limit remains as a backstop.
+- After DialDo speaks a completed, failed, cancelled, or denied outcome, it ends the Twilio session immediately. A dropped network connection can still prevent the final sentence from being heard, but the call-duration limit remains as a backstop.
 - API quotas depend on account tier. Add retry/backoff and provider alerts before high-volume deployment.

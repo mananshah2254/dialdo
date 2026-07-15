@@ -297,7 +297,7 @@ export async function createApp(appConfig: AppConfig = config, desktopRuntime?: 
       const managedMode = managedState?.phoneMode === "managed";
       if (managedMode) {
         const managed = desktopRuntime?.managedConfiguration?.();
-        if (!managed?.controlPlaneUrl || !managed.deviceId || !managed.deviceToken) return res.status(503).json({ error: "The managed CallPilot service is not configured for this installation." });
+        if (!managed?.controlPlaneUrl || !managed.deviceId || !managed.deviceToken) return res.status(503).json({ error: "The managed DialDo service is not configured for this installation." });
         if (!input.enrollmentCode) return res.status(400).json({ error: "Enter the installation invitation code." });
         const credential = `${managed.deviceId}.${managed.deviceToken}`;
         const enrollResponse = await fetch(`${managed.controlPlaneUrl.replace(/\/$/, "")}/v1/enroll`, {
@@ -445,7 +445,7 @@ export async function createApp(appConfig: AppConfig = config, desktopRuntime?: 
   app.get("/auth/google/callback", localOnly, async (req, res, next) => {
     try {
       const userId = await google.completeAuthorization(String(req.query.code ?? ""), String(req.query.state ?? ""));
-      res.type("html").send(`<!doctype html><title>CallPilot connected</title><h1>Google connected</h1><p>User ${userId} is connected. You can close this window.</p>`);
+      res.type("html").send(`<!doctype html><title>DialDo connected</title><h1>Google connected</h1><p>User ${userId} is connected. You can close this window.</p>`);
     } catch (error) { next(error); }
   });
 
@@ -505,6 +505,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const created = await createApp();
   created.server.listen(config.port, "127.0.0.1", () => {
     created.relay?.start();
-    logger.info({ url: `http://127.0.0.1:${config.port}` }, "CallPilot listening");
+    logger.info({ url: `http://127.0.0.1:${config.port}` }, "DialDo listening");
   });
 }

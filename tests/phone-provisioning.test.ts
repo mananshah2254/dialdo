@@ -63,8 +63,8 @@ describe("dedicated phone onboarding", () => {
   });
 
   it("creates the profile and purchases a configured number as one request", async () => {
-    const dataDir = await mkdtemp(path.join(os.tmpdir(), "callpilot-quick-user-data-")); folders.push(dataDir);
-    const workspace = await mkdtemp(path.join(os.tmpdir(), "callpilot-quick-user-workspace-")); folders.push(workspace);
+    const dataDir = await mkdtemp(path.join(os.tmpdir(), "dialdo-quick-user-data-")); folders.push(dataDir);
+    const workspace = await mkdtemp(path.join(os.tmpdir(), "dialdo-quick-user-workspace-")); folders.push(workspace);
     const { inventory, calls } = fakeInventory();
     const created = await createApp({
       ...config, dataDir, publicBaseUrl: "https://voice.example.com",
@@ -99,8 +99,8 @@ describe("dedicated phone onboarding", () => {
   });
 
   it("enrolls a managed Mac and claims its number without exposing provider keys", async () => {
-    const dataDir = await mkdtemp(path.join(os.tmpdir(), "callpilot-managed-user-data-")); folders.push(dataDir);
-    const workspace = await mkdtemp(path.join(os.tmpdir(), "callpilot-managed-user-workspace-")); folders.push(workspace);
+    const dataDir = await mkdtemp(path.join(os.tmpdir(), "dialdo-managed-user-data-")); folders.push(dataDir);
+    const workspace = await mkdtemp(path.join(os.tmpdir(), "dialdo-managed-user-workspace-")); folders.push(workspace);
     const deviceId = "2f4d8820-7f75-4a04-9e60-63537f099c66"; const deviceToken = "d".repeat(64); const actualFetch = globalThis.fetch;
     const remoteCalls: Array<{ url: string; headers: Headers; body: string }> = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {

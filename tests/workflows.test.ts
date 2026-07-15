@@ -11,7 +11,7 @@ afterEach(async () => { await Promise.all(created.splice(0).map((folder) => rm(f
 
 describe("semantic workflows", () => {
   it("matches a natural alias and executes each bounded step once", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "callpilot-workflow-")); created.push(root); const file = path.join(root, "workflows.json");
+    const root = await mkdtemp(path.join(os.tmpdir(), "dialdo-workflow-")); created.push(root); const file = path.join(root, "workflows.json");
     await writeFile(file, JSON.stringify({ morning_setup: { aliases: ["start my workday"], steps: [{ tool: "test_step", input: { value: 1 } }, { tool: "test_step", input: { value: 2 } }] } }));
     const registry = createRegistry({ ...config, workspaceRoot: root, workflowsFile: file }); const values: number[] = [];
     registry.register({ name: "test_step", description: "test", risk: "read", inputSchema: { type: "object" }, execute: async (input) => { values.push(Number(input.value)); return { ok: true, summary: "done" }; } });

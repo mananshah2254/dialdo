@@ -7,6 +7,6 @@ export const logger = pino({
     paths: ["*.authorization", "*.token", "*.refreshToken", "*.access_token", "*.pairingPin", "req.headers.authorization"],
     censor: "[REDACTED]"
   },
-  base: { service: "callpilot" },
+  base: { service: "dialdo" },
   timestamp: pino.stdTimeFunctions.isoTime
 });

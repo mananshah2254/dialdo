@@ -61,7 +61,7 @@ async function emergencyLockdown(): Promise<ToolResult> {
   if (process.platform !== "darwin") return { ok: false, summary: "Emergency lockdown currently requires macOS." };
   const errors: string[] = []; let closed = 0; let cleared = 0;
   try {
-    const excluded = new Set(["Finder", "loginwindow", "CallPilot"]);
+    const excluded = new Set(["Finder", "loginwindow", "DialDo"]);
     for (const application of await visibleApplications()) {
       if (excluded.has(application)) continue;
       try { await appleScript(`tell application "${appleEscape(application)}" to quit`, 5_000); closed += 1; }
@@ -109,7 +109,7 @@ async function processEvidence(description: string) {
   const common = ["ffmpeg", "blender", "handbrake", "compressor", "premiere", "encoder", "resolve", "final cut", "steam", "curl", "wget", "aria2"];
   try {
     const { stdout } = await execFileAsync("ps", ["-axo", "pid=,etime=,command="], { timeout: 5_000 });
-    return stdout.split(/\r?\n/).filter((line) => [...common, ...terms].some((term) => line.toLowerCase().includes(term)) && !line.includes("callpilot")).slice(0, 30).join("\n");
+    return stdout.split(/\r?\n/).filter((line) => [...common, ...terms].some((term) => line.toLowerCase().includes(term)) && !line.includes("dialdo")).slice(0, 30).join("\n");
   } catch { return ""; }
 }
 
@@ -127,7 +127,7 @@ async function inspectConditionalTask(config: AppConfig, input: Record<string, u
   const application = String(input.application ?? "").trim().slice(0, 100);
   if (application) await appleScript(`tell application "${appleEscape(application)}" to activate`).catch(() => undefined);
   await new Promise((resolve) => setTimeout(resolve, 500));
-  const folder = path.join(os.tmpdir(), "callpilot-status"); const screenshot = path.join(folder, `${process.pid}-${Date.now()}.png`); await mkdir(folder, { recursive: true });
+  const folder = path.join(os.tmpdir(), "dialdo-status"); const screenshot = path.join(folder, `${process.pid}-${Date.now()}.png`); await mkdir(folder, { recursive: true });
   try {
     await execFileAsync("screencapture", ["-x", screenshot], { timeout: 15_000 });
     await execFileAsync("sips", ["-Z", "1440", screenshot], { timeout: 15_000 });
@@ -138,11 +138,11 @@ async function inspectConditionalTask(config: AppConfig, input: Record<string, u
       return { ok: true, summary: `The task was visibly complete, so shutdown was started.`, data: { ...decision, taskComplete: true, usage: classified.usage, usageModel: config.openai.computerModel } };
     }
     if (safelyComplete) {
-      await sendText(config, context, `CallPilot: ${description} appears complete. ${decision.explanation}`);
+      await sendText(config, context, `DialDo: ${description} appears complete. ${decision.explanation}`);
       return { ok: true, summary: "The task was visibly complete, and I texted you.", data: { ...decision, taskComplete: true, usage: classified.usage, usageModel: config.openai.computerModel } };
     }
     const mediaUrl = await publishImageArtifact(config, screenshot);
-    await sendText(config, context, `CallPilot: ${description} is ${decision.state}. ${decision.explanation}`, mediaUrl);
+    await sendText(config, context, `DialDo: ${description} is ${decision.state}. ${decision.explanation}`, mediaUrl);
     return { ok: true, summary: `The task was ${decision.state}; I texted you a current screenshot instead of shutting down.`, data: { ...decision, mediaUrl, taskComplete: true, usage: classified.usage, usageModel: config.openai.computerModel } };
   } finally { await rm(screenshot, { force: true }); }
 }

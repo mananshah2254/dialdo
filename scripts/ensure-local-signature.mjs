@@ -3,7 +3,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
-const appPath = path.resolve(process.argv[2] || "release/mac-arm64/CallPilot.app");
+const appPath = path.resolve(process.argv[2] || "release/mac-arm64/DialDo.app");
 
 try {
   await execFileAsync("codesign", ["--verify", "--deep", "--strict", appPath]);

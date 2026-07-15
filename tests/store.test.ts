@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rename, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -10,7 +10,7 @@ afterEach(async () => { if (dir) await rm(dir, { recursive: true, force: true })
 
 describe("SQLite task store", () => {
   it("persists tasks and audit events", async () => {
-    dir = await mkdtemp(path.join(os.tmpdir(), "callpilot-test-"));
+    dir = await mkdtemp(path.join(os.tmpdir(), "dialdo-test-"));
     const store = new TaskStore(dir); await store.load();
     const now = new Date().toISOString();
     const task: TaskRecord = { id: "t1", callSid: "c1", caller: "+1", createdAt: now, updatedAt: now, status: "listening", title: "test", transcript: [] };
@@ -20,7 +20,7 @@ describe("SQLite task store", () => {
     expect(reopened.list()).toHaveLength(1); reopened.close();
   });
   it("maps one dialed number to one user profile", async () => {
-    dir = await mkdtemp(path.join(os.tmpdir(), "callpilot-user-test-"));
+    dir = await mkdtemp(path.join(os.tmpdir(), "dialdo-user-test-"));
     const store = new TaskStore(dir); await store.load();
     store.putUser({
       id: "alice", name: "Alice", phoneNumber: "+13125550100", workspaceRoot: dir,
@@ -30,5 +30,17 @@ describe("SQLite task store", () => {
     expect(store.getUserByPhone("+13125550100")?.id).toBe("alice");
     expect(store.getUserByPhone("+13125550999")).toBeUndefined();
     store.close();
+  });
+  it("migrates the previous branded database without losing history", async () => {
+    dir = await mkdtemp(path.join(os.tmpdir(), "dialdo-migration-test-"));
+    const initial = new TaskStore(dir); await initial.load();
+    const now = new Date().toISOString();
+    await initial.put({ id: "legacy", callSid: "call", caller: "+1", createdAt: now, updatedAt: now, status: "completed", title: "preserved", transcript: [] });
+    initial.close();
+    await rename(path.join(dir, "dialdo.sqlite"), path.join(dir, "callpilot.sqlite"));
+
+    const migrated = new TaskStore(dir); await migrated.load();
+    expect(migrated.get("legacy")?.title).toBe("preserved");
+    migrated.close();
   });
 });

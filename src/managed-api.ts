@@ -2,7 +2,7 @@ import type { AppConfig } from "./config.js";
 
 function managedCredential(config: AppConfig) {
   const { url, deviceId, deviceToken } = config.controlPlane;
-  if (!url || !deviceId || !deviceToken) throw new Error("The managed CallPilot service is not configured.");
+  if (!url || !deviceId || !deviceToken) throw new Error("The managed DialDo service is not configured.");
   return { url, authorization: `Bearer ${deviceId}.${deviceToken}` };
 }
 

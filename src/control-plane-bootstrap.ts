@@ -27,5 +27,5 @@ if (process.getuid?.() === 0) {
 const { createControlPlane } = await import("./control-plane.js");
 const controlPlane = await createControlPlane();
 controlPlane.server.listen(controlPlane.options.PORT, "0.0.0.0", () => {
-  process.stdout.write(`CallPilot control plane listening on port ${controlPlane.options.PORT}\n`);
+  process.stdout.write(`DialDo control plane listening on port ${controlPlane.options.PORT}\n`);
 });

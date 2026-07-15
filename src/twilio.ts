@@ -35,7 +35,7 @@ export function voiceXml(config: AppConfig, pinRequired = config.requirePin && B
   const connect = response.connect({ action: `${config.publicBaseUrl}/twilio/complete` });
   connect.conversationRelay({
     url: wsUrl,
-    welcomeGreeting: pinRequired ? "Automated assistant. Say your PIN." : "CallPilot here. What do you need?",
+    welcomeGreeting: pinRequired ? "Automated assistant. Say your PIN." : "DialDo here. What do you need?",
     welcomeGreetingInterruptible: "speech",
     language: "en-US",
     interruptible: "speech",
@@ -61,7 +61,7 @@ export function mediaVoiceXml(config: AppConfig, caller: string, calledNumber: s
   const wsUrl = config.publicBaseUrl.replace(/^http/, "ws") + "/media-stream";
   const greeting = pinRequired
     ? "Automated assistant. Say your PIN."
-    : "CallPilot here. What do you need?";
+    : "DialDo here. What do you need?";
   return `<?xml version="1.0" encoding="UTF-8"?><Response><Say>${xmlEscape(greeting)}</Say><Connect><Stream url="${xmlEscape(wsUrl)}"><Parameter name="caller" value="${xmlEscape(caller)}" /><Parameter name="calledNumber" value="${xmlEscape(calledNumber)}" /></Stream></Connect><Hangup/></Response>`;
 }
 

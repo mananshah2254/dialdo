@@ -28,7 +28,7 @@ describe("macOS desktop distribution", () => {
   });
 
   it("provides loopback-only guided settings and folder chooser endpoints", async () => {
-    const dataDir = await mkdtemp(path.join(os.tmpdir(), "callpilot-desktop-")); created.push(dataDir); let saved: Record<string, unknown> | undefined; let launchAtLogin = false; let requestedPermission: string | undefined;
+    const dataDir = await mkdtemp(path.join(os.tmpdir(), "dialdo-desktop-")); created.push(dataDir); let saved: Record<string, unknown> | undefined; let launchAtLogin = false; let requestedPermission: string | undefined;
     const runtime: DesktopRuntime = {
       state: () => ({ isDesktopApp: true, onboardingComplete: false }),
       permissionState: async () => ({ accessibility: false, automation: null, appManagement: null, screenRecording: false }),

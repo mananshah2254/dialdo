@@ -10,8 +10,8 @@ import { parse as parseEnvironment } from "dotenv";
 import { defaultDesktopSettings, desktopEnvironment, desktopSettingsFromEnvironment, publicDesktopSettings, type DesktopSettings } from "./desktop-config.js";
 import type { DesktopRuntime } from "./server.js";
 
-app.setName("CallPilot");
-app.setPath("userData", process.env.CALLPILOT_USER_DATA_DIR || path.join(app.getPath("appData"), "CallPilot"));
+app.setName("DialDo");
+app.setPath("userData", process.env.DIALDO_USER_DATA_DIR || process.env.CALLPILOT_USER_DATA_DIR || path.join(app.getPath("appData"), "DialDo"));
 
 const execFileAsync = promisify(execFile);
 const legacyLaunchAgent = "com.callpilot.agent";
@@ -41,7 +41,7 @@ function macPermissionState() {
   return {
     accessibility: process.platform === "darwin" ? systemPreferences.isTrustedAccessibilityClient(false) : true,
     automation: automationPermission,
-    // App Management protects modifying installed app bundles. CallPilot's normal app
+    // App Management protects modifying installed app bundles. DialDo's normal app
     // control uses Accessibility and Automation, so it should not request this eagerly.
     appManagement: null,
     screenRecording: process.platform === "darwin" ? systemPreferences.getMediaAccessStatus("screen") === "granted" : true
@@ -64,7 +64,7 @@ async function requestMacPermission(pane: string) {
   if (pane === "screenRecording") {
     if (systemPreferences.getMediaAccessStatus("screen") !== "granted") {
       // Enumerating with a non-empty thumbnail performs an actual screen access.
-      // Merely opening System Settings does not register CallPilot with TCC.
+      // Merely opening System Settings does not register DialDo with TCC.
       await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 1, height: 1 }, fetchWindowIcons: false });
     }
     const granted = systemPreferences.getMediaAccessStatus("screen") === "granted";
@@ -77,7 +77,7 @@ async function requestMacPermission(pane: string) {
       automationPermission = true;
     } catch (error) {
       automationPermission = false;
-      console.warn("CallPilot Automation permission was not granted", error);
+      console.warn("DialDo Automation permission was not granted", error);
     }
     if (!automationPermission) await openPermissionSettings(pane);
     return { ...macPermissionState(), openedSettings: !automationPermission };
@@ -89,7 +89,7 @@ async function requestMacPermission(pane: string) {
 }
 
 const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) { console.error("Another CallPilot desktop instance already owns the application lock."); app.quit(); }
+if (!gotLock) { console.error("Another DialDo desktop instance already owns the application lock."); app.quit(); }
 app.on("second-instance", () => showWindow());
 
 function settingsFile() { return path.join(app.getPath("userData"), "settings.enc"); }
@@ -105,7 +105,7 @@ async function loadSettings() {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return {
       ...defaultDesktopSettings, installationId: randomUUID(), deviceToken: randomBytes(32).toString("hex"), dashboardToken: randomBytes(32).toString("hex")
     };
-    console.error("CallPilot desktop startup failed", error);
+    console.error("DialDo desktop startup failed", error);
     throw error;
   }
 }
@@ -140,6 +140,28 @@ async function existingChrome() {
   return undefined;
 }
 
+async function migrateRenamedProductData() {
+  if (process.platform !== "darwin" || process.env.DIALDO_USER_DATA_DIR || process.env.CALLPILOT_USER_DATA_DIR) return;
+  const current = app.getPath("userData");
+  const legacy = path.join(app.getPath("appData"), "CallPilot");
+  if (current === legacy) return;
+  try { await access(path.join(current, "settings.enc")); return; } catch { /* no DialDo identity yet */ }
+  try { await access(path.join(legacy, "settings.enc")); } catch { return; }
+
+  // Electron safeStorage derives its encryption key from this Keychain secret.
+  // Copying it under the renamed service preserves the encrypted device token,
+  // assigned number, and settings without ever writing the secret to disk or logs.
+  const { stdout: legacySafeStorageSecret } = await execFileAsync("/usr/bin/security", [
+    "find-generic-password", "-a", "CallPilot Key", "-s", "CallPilot Safe Storage", "-w"
+  ]);
+  await execFileAsync("/usr/bin/security", [
+    "add-generic-password", "-U", "-a", "DialDo Key", "-s", "DialDo Safe Storage", "-w", legacySafeStorageSecret.trim()
+  ]);
+  await mkdir(current, { recursive: true, mode: 0o700 });
+  await cp(legacy, current, { recursive: true, force: false, errorOnExist: false });
+  console.info("Migrated the existing installation to DialDo without changing its device identity.");
+}
+
 function legacyPlist() { return path.join(app.getPath("home"), "Library", "LaunchAgents", `${legacyLaunchAgent}.plist`); }
 
 async function legacyInstallationRoot() {
@@ -170,10 +192,11 @@ async function migrateLegacyInstallation(dataDir: string, workflowsFile: string)
   const migrated = desktopSettingsFromEnvironment(parseEnvironment(await readFile(path.join(root, ".env"))), { ...defaultDesktopSettings, dashboardToken: randomBytes(32).toString("hex") });
   settings = migrated;
   await saveSettings(migrated as unknown as Record<string, unknown>);
-  console.info("Migrated the legacy CallPilot installation into macOS secure storage.");
+  console.info("Migrated the previous command-line installation into DialDo secure storage.");
 }
 
 async function prepareAppEnvironment() {
+  await migrateRenamedProductData();
   const userData = app.getPath("userData"); const dataDir = path.join(userData, "data"); const workflowsFile = path.join(userData, "workflows.json");
   await mkdir(dataDir, { recursive: true, mode: 0o700 });
   await migrateLegacyInstallation(dataDir, workflowsFile);
@@ -196,7 +219,7 @@ async function stopLegacyServer() {
   }
   await execFileAsync("/bin/launchctl", ["bootout", service]);
   legacyStoppedByApp = true;
-  console.info(`Stopped legacy CallPilot LaunchAgent ${legacyLaunchAgent}.`);
+  console.info(`Stopped the previous background service ${legacyLaunchAgent}.`);
   return true;
 }
 
@@ -205,9 +228,9 @@ async function restartLegacyServer() {
   try {
     await execFileAsync("/bin/launchctl", ["bootstrap", `gui/${process.getuid?.() ?? 0}`, legacyPlist()]);
     legacyStoppedByApp = false;
-    console.info(`Restored legacy CallPilot LaunchAgent ${legacyLaunchAgent} after startup failed.`);
+    console.info(`Restored the previous background service ${legacyLaunchAgent} after startup failed.`);
   } catch (error) {
-    console.error("Could not restore the legacy CallPilot LaunchAgent", error);
+    console.error("Could not restore the previous background service", error);
   }
 }
 
@@ -250,7 +273,7 @@ async function startTunnel() {
   });
   tunnel.stdout?.pipe(output, { end: false }); tunnel.stderr?.pipe(output, { end: false });
   tunnel.once("spawn", () => { tunnelRunning = true; });
-  tunnel.once("error", (error) => { output.write(`\nCallPilot tunnel error: ${error.message}\n`); });
+  tunnel.once("error", (error) => { output.write(`\nDialDo tunnel error: ${error.message}\n`); });
   tunnel.once("exit", (code) => {
     tunnelRunning = false; tunnel = undefined; output.write(`\nTunnel exited ${code ?? "without a code"}.\n`); output.end();
     if (!quitting) tunnelRetry = setTimeout(() => { void startTunnel(); }, 5_000);
@@ -266,7 +289,7 @@ function createWindow(port: number) {
   nativeTheme.themeSource = "dark";
   window = new BrowserWindow({
     width: 1280, height: 840, minWidth: 980, minHeight: 680, show: false,
-    title: "CallPilot", titleBarStyle: "hiddenInset", backgroundColor: "#090c11",
+    title: "DialDo", titleBarStyle: "hiddenInset", backgroundColor: "#090c11",
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
   window.webContents.setWindowOpenHandler(({ url }) => { void shell.openExternal(url); return { action: "deny" }; });
@@ -283,14 +306,14 @@ function createTray() {
   const iconPath = app.isPackaged ? path.join(process.resourcesPath, "assets", "trayTemplate.png") : path.join(app.getAppPath(), "build", "trayTemplate.png");
   const icon = nativeImage.createFromPath(iconPath); icon.setTemplateImage(true); tray = new Tray(icon);
   const refreshMenu = () => tray?.setContextMenu(Menu.buildFromTemplate([
-    { label: "Open CallPilot", click: showWindow },
+    { label: "Open DialDo", click: showWindow },
     { label: "Open Setup", click: () => { showWindow(); void window?.webContents.executeJavaScript("document.querySelector('[data-view=setup]')?.click()", true); } },
     { type: "separator" },
     { label: "Launch at Login", type: "checkbox", checked: app.getLoginItemSettings().openAtLogin, click: (item) => { app.setLoginItemSettings({ openAtLogin: item.checked, openAsHidden: true, args: ["--hidden"] }); refreshMenu(); } },
     { type: "separator" },
-    { label: "Quit CallPilot", click: () => { quitting = true; app.quit(); } }
+    { label: "Quit DialDo", click: () => { quitting = true; app.quit(); } }
   ]));
-  tray.setToolTip("CallPilot — local phone agent"); tray.on("click", showWindow); refreshMenu();
+  tray.setToolTip("DialDo — say it, done"); tray.on("click", showWindow); refreshMenu();
 }
 
 app.whenReady().then(async () => {
@@ -311,7 +334,7 @@ app.whenReady().then(async () => {
       requestPermission: requestMacPermission,
       saveSettings,
       chooseDirectory: async () => {
-        const options: Electron.OpenDialogOptions = { properties: ["openDirectory", "createDirectory"], title: "Choose the files CallPilot may access" };
+        const options: Electron.OpenDialogOptions = { properties: ["openDirectory", "createDirectory"], title: "Choose the files DialDo may access" };
         return (await (window ? dialog.showOpenDialog(window, options) : dialog.showOpenDialog(options))).filePaths[0];
       },
       setLaunchAtLogin: (enabled) => app.setLoginItemSettings({ openAtLogin: enabled, openAsHidden: true, args: ["--hidden"] }),
@@ -324,7 +347,7 @@ app.whenReady().then(async () => {
     managedRelay?.start(); createWindow(config.port); createTray(); void startTunnel();
   } catch (error) {
     await restartLegacyServer();
-    dialog.showErrorBox("CallPilot could not start", `${(error as Error).message}\n\nIf port 8787 is already in use, stop the older CallPilot LaunchAgent before opening the Mac app.`);
+    dialog.showErrorBox("DialDo could not start", `${(error as Error).message}\n\nIf port 8787 is already in use, stop the previous DialDo background service before opening the Mac app.`);
     app.quit();
   }
 });

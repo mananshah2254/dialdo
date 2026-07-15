@@ -1,6 +1,6 @@
-# CallPilot
+# DialDo
 
-CallPilot is a local-first desktop and web voice agent. Every user has a dedicated inbound number and isolated profile. The dialed number selects that user's workspace, callers, PIN, model, Google account, notifications, and audit history before any tool can run.
+DialDo is a local-first desktop and web voice agent. Every user has a dedicated inbound number and isolated profile. The dialed number selects that user's workspace, callers, PIN, model, Google account, notifications, and audit history before any tool can run.
 
 For distribution, one shared gateway hostname routes each dialed number to the correct Mac over an outbound authenticated WebSocket. Twilio and OpenAI credentials stay on the gateway; installers receive only a random device credential after an owner-approved invitation.
 
@@ -38,17 +38,17 @@ cp .env.example .env
 npm run dev
 ```
 
-Run `npm run doctor` before going live. On macOS, `npm run install:service` builds and installs a per-user LaunchAgent so CallPilot restarts automatically after login.
+Run `npm run doctor` before going live. On macOS, `npm run install:service` builds and installs a per-user LaunchAgent so DialDo restarts automatically after login.
 
 For the service without the Electron window, use `npm run dev:server`, then open [http://127.0.0.1:8787](http://127.0.0.1:8787).
 
 ## Install the Mac app
 
-Build the Apple Silicon installer with `npm run dist:mac`, the Intel installer with `npm run dist:mac:x64`, or both with `npm run dist:mac:all`. Distribute the matching architecture-specific installer so current Apple Silicon macOS releases do not warn about bundled Intel helpers. First run asks only for the owner-issued access code, the phone allowed to call, and a voice PIN. CallPilot automatically selects the managed gateway, local owner and home folder, area code, low-cost model, SMS notifications, launch at login, and dedicated number before showing the unavoidable macOS permission buttons. Provider keys are never copied to the destination Mac, and Node.js is not required there.
+Build the Apple Silicon installer with `npm run dist:mac`, the Intel installer with `npm run dist:mac:x64`, or both with `npm run dist:mac:all`. Distribute the matching architecture-specific installer so current Apple Silicon macOS releases do not warn about bundled Intel helpers. First run asks only for the owner-issued access code, the phone allowed to call, and a voice PIN. DialDo automatically selects the managed gateway, local owner and home folder, area code, low-cost model, SMS notifications, launch at login, and dedicated number before showing the unavoidable macOS permission buttons. Provider keys are never copied to the destination Mac, and Node.js is not required there.
 
 If the older `com.callpilot.agent` LaunchAgent already owns port 8787, the Mac app recognizes and stops that exact legacy service before retrying. It never terminates an unrelated process using the port.
 
-See [Mac app installation and distribution](docs/MAC_APP.md) and [managed multi-Mac deployment](docs/MANAGED_SERVICE.md). Public distribution requires Apple Developer ID signing and notarization; a local unsigned build must be opened with Finder's **Open** command.
+See [Mac app installation and distribution](docs/DIALDO_MAC.md) and [managed multi-Mac deployment](docs/MANAGED_SERVICE.md). Public distribution requires Apple Developer ID signing and notarization; a local unsigned build must be opened with Finder's **Open** command.
 
 ## Administration dashboard
 
@@ -66,11 +66,11 @@ The dashboard API is loopback-only by default. Do not publish it on the public i
 
 ## High-impact workflows
 
-CallPilot can chain the common away-from-keyboard jobs directly: fuzzy-find a presentation and email it to the profile address; summarize a meeting PDF and text the actual summary; research current pricing into a sourced Excel workbook; append dictation without overwriting a note; open media, control volume/brightness, manage apps; or run an owner-defined morning/evening routine. Each free-form request becomes an objective, an adaptable ordered strategy, and observable completion criteria, so suggested clicks are treated as context rather than a script. After every action the planner must label every criterion `met`, `unmet`, or `blocked` and cite direct tool evidence before it can finish. Semantic tools handle these cheaply and reliably. `visual_computer_task` can open an unfamiliar signed-in app, inspect screenshots, operate it, and run a separate visible-outcome check only when semantic tools cannot do the job.
+DialDo can chain the common away-from-keyboard jobs directly: fuzzy-find a presentation and email it to the profile address; summarize a meeting PDF and text the actual summary; research current pricing into a sourced Excel workbook; append dictation without overwriting a note; open media, control volume/brightness, manage apps; or run an owner-defined morning/evening routine. Each free-form request becomes an objective, an adaptable ordered strategy, and observable completion criteria, so suggested clicks are treated as context rather than a script. After every action the planner must label every criterion `met`, `unmet`, or `blocked` and cite direct tool evidence before it can finish. Semantic tools handle these cheaply and reliably. `visual_computer_task` can open an unfamiliar signed-in app, inspect screenshots, operate it, and run a separate visible-outcome check only when semantic tools cannot do the job.
 
-The configured nano model handles normal planning. CallPilot escalates only failed-action and duplicate-recovery decisions to `OPENAI_COMPUTER_MODEL`, keeping ordinary tasks inexpensive while giving difficult recoveries more reasoning capacity. One side-effecting workflow holds the local Mac control lease at a time, so simultaneous callers cannot interleave app, file-write, messaging, or power actions.
+The configured nano model handles normal planning. DialDo escalates only failed-action and duplicate-recovery decisions to `OPENAI_COMPUTER_MODEL`, keeping ordinary tasks inexpensive while giving difficult recoveries more reasoning capacity. One side-effecting workflow holds the local Mac control lease at a time, so simultaneous callers cannot interleave app, file-write, messaging, or power actions.
 
-PDF-to-Desktop summaries are one bounded semantic action when the source is known: CallPilot fuzzy-resolves the filename, extracts the PDF without screen scraping, covers the full document (chunking unusually long text), creates a new non-overwriting `.txt` summary on the real Desktop, and opens the requested files. If only a filename is known, it searches first. Image-only scans stop with an OCR-needed result.
+PDF-to-Desktop summaries are one bounded semantic action when the source is known: DialDo fuzzy-resolves the filename, extracts the PDF without screen scraping, covers the full document (chunking unusually long text), creates a new non-overwriting `.txt` summary on the real Desktop, and opens the requested files. If only a filename is known, it searches first. Image-only scans stop with an OCR-needed result.
 
 `workflows.json` supports both legacy allowlisted commands and 1–12 semantic `steps`. The included `morning_setup` and `evening_mode` entries are working examples; edit their apps, websites, project directory, and Spotify link to reflect the owner's actual environment.
 
@@ -84,11 +84,11 @@ The Media Streams path keeps 300 ms of audio before speech detection so initial 
 
 1. Create a named Cloudflare Tunnel to port 8787 and set its stable HTTPS origin as `PUBLIC_BASE_URL`.
 2. Set `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`. Choose `PHONE_MODE=twilio-media` for the lowest ongoing cost or `twilio-relay` for the simplest managed speech path.
-3. Recommended: open **Users & numbers → Onboard user**, enter the identity, exact approved caller, PIN, local workspace, and preferred US area code, acknowledge the provider charge, then click **Create user & connect number**. CallPilot first reuses an unassigned owned number in that area code; only if none exists does it purchase one. It configures the webhook and stores the profile in the same guarded request. Retrying the same request cannot purchase a duplicate number.
+3. Recommended: open **Users & numbers → Onboard user**, enter the identity, exact approved caller, PIN, local workspace, and preferred US area code, acknowledge the provider charge, then click **Create user & connect number**. DialDo first reuses an unassigned owned number in that area code; only if none exists does it purchase one. It configures the webhook and stores the profile in the same guarded request. Retrying the same request cannot purchase a duplicate number.
 4. For terminal-only installations, create a user manually. The PIN is read from the environment so it does not appear in shell arguments or process listings:
 
 ```bash
-CALLPILOT_USER_PIN=2468 npm run users -- add \
+DIALDO_USER_PIN=2468 npm run users -- add \
   --id=alice --name="Alice" --callers=+13125550101 \
   --workspace=/Users/alice/Documents --model=gpt-5.4-nano \
   --notify=email --notify-to=alice@example.com
@@ -96,7 +96,7 @@ CALLPILOT_USER_PIN=2468 npm run users -- add \
 
 5. Search for numbers without buying one: `npm run provision:twilio -- --user=alice --area-code=312`.
 6. Purchase and assign the first result only when ready: `npm run provision:twilio -- --user=alice --area-code=312 --purchase`.
-7. Repeat for every user, restart CallPilot, then call each assigned number.
+7. Repeat for every user, restart DialDo, then call each assigned number.
 
 Twilio requires the ConversationRelay WebSocket to use `wss://`. Keep the tunnel URL stable in production. The app validates signed Twilio HTTP webhooks whenever both the auth token and public URL are configured.
 
@@ -139,7 +139,7 @@ The schema is exposed to the agent automatically, the risk policy is enforced by
 ```text
 Phone → Twilio number → ConversationRelay or Media Streams
                            ⇅ signed secure WebSocket tunnel
-                    Local CallPilot service
+                    Local DialDo service
                      ├─ allowlist + PIN + confirmation policy
                      ├─ agent brain / intent routing
                      ├─ plugin tool registry
@@ -156,4 +156,4 @@ npm run check
 
 Twilio setup follows the current official [ConversationRelay WebSocket message contract](https://www.twilio.com/docs/voice/conversationrelay/websocket-messages) and [`<ConversationRelay>` reference](https://www.twilio.com/docs/voice/twiml/connect/conversationrelay).
 
-Read [Mac app setup](docs/MAC_APP.md), [costs](docs/COSTS.md), [security and caveats](docs/SECURITY.md), [operations](docs/OPERATIONS.md), and the [architecture](docs/ARCHITECTURE.md) before exposing the service.
+Read [Mac app setup](docs/DIALDO_MAC.md), [costs](docs/COSTS.md), [security and caveats](docs/SECURITY.md), [operations](docs/OPERATIONS.md), and the [architecture](docs/ARCHITECTURE.md) before exposing the service.

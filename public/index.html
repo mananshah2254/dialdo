@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'" />
-  <title>CallPilot</title>
+  <title>DialDo</title>
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/admin.css" />
   <link rel="stylesheet" href="/v2.css" />
@@ -12,13 +12,13 @@
 <body>
   <div class="ambient one"></div><div class="ambient two"></div>
   <aside>
-    <div class="brand"><span class="brandmark"><i></i><i></i><i></i></span><div><strong>CallPilot</strong><small>REMOTE OS</small></div></div>
+    <div class="brand"><span class="brandmark" aria-hidden="true"><i></i><i></i><i></i></span><div><strong>DialDo</strong><small>SAY IT. DONE.</small></div></div>
     <nav>
       <button class="nav active" data-view="home"><span>⌁</span> Command center</button>
-      <button class="nav" data-view="calls"><span>◌</span> Call history</button>
-      <button class="nav" data-view="users"><span>♙</span> Users & numbers</button>
+      <button class="nav" data-view="calls"><span>✆</span> Call history</button>
+      <button class="nav" data-view="users"><span>◉</span> Users & numbers</button>
       <button class="nav" data-view="costs"><span>◒</span> Usage & costs</button>
-      <button class="nav" data-view="tools"><span>◇</span> Capabilities</button>
+      <button class="nav" data-view="tools"><span>✦</span> Capabilities</button>
       <button class="nav" data-view="setup"><span>⚙</span> Setup</button>
     </nav>
     <div class="security"><span class="shield">✓</span><div><b>Private by design</b><small>Execution stays on this Mac</small></div></div>
@@ -34,13 +34,20 @@
       <div class="hero card">
         <div class="hero-copy">
           <span class="live"><i></i> READY FOR CALLS</span>
-          <h2>Your whole Mac.<br/><em>One conversation away.</em></h2>
-          <p>Call from anywhere, describe the outcome, and let the local agent plan and complete the work—files, apps, browser, documents, shortcuts, and more.</p>
-          <div class="phone"><small>YOUR AGENT NUMBER</small><strong id="phone">Not connected</strong><button id="copyPhone" title="Copy number">⧉</button></div>
+          <h2>You dial.<br/><em>DialDo does.</em></h2>
+          <p>DialDo turns one phone call into finished work on your Mac—files, apps, browser, documents, shortcuts, and more.</p>
+          <div class="phone"><small>YOUR DIALDO NUMBER</small><strong id="phone">Not connected</strong><button id="copyPhone" title="Copy number">⧉</button></div>
         </div>
         <div class="orb-wrap">
           <div class="rings"><span></span><span></span><span></span><div class="orb"><div class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div></div>
           <p>Listening standby</p>
+        </div>
+      </div>
+
+      <div class="ask-ticker" aria-hidden="true">
+        <div>
+          <span>“Find the Q3 deck and email it to Sam”</span><span>“Download my bank statement as a PDF”</span><span>“Play lo-fi beats on YouTube”</span><span>“Summarize the contract on my Desktop”</span><span>“Add dinner with Mom to my calendar”</span><span>“Lock my Mac, I left it open”</span><span>“Turn this research into a spreadsheet”</span><span>“Text me when the download finishes”</span>
+          <span>“Find the Q3 deck and email it to Sam”</span><span>“Download my bank statement as a PDF”</span><span>“Play lo-fi beats on YouTube”</span><span>“Summarize the contract on my Desktop”</span><span>“Add dinner with Mom to my calendar”</span><span>“Lock my Mac, I left it open”</span><span>“Turn this research into a spreadsheet”</span><span>“Text me when the download finishes”</span>
         </div>
       </div>
 
@@ -52,7 +59,7 @@
       </div>
 
       <div class="metrics">
-        <article class="card metric"><span class="icon cyan">♙</span><div><small>ACTIVE USERS</small><strong id="userCount">0</strong></div><b>Personal agents</b></article>
+        <article class="card metric"><span class="icon cyan">◉</span><div><small>ACTIVE USERS</small><strong id="userCount">0</strong></div><b>Personal agents</b></article>
         <article class="card metric"><span class="icon cyan">↗</span><div><small>TASKS COMPLETED</small><strong id="completedCount">0</strong></div><b>All time</b></article>
         <article class="card metric"><span class="icon purple">◒</span><div><small>MODEL TOKEN SPEND</small><strong id="spendTotal">$0.00</strong></div><b>Estimated from usage</b></article>
         <article class="card metric"><span class="icon green">⌁</span><div><small>SYSTEM MODE</small><strong id="agentMode">Demo</strong></div><b id="modelState">No API key</b></article>
@@ -65,7 +72,7 @@
         </article>
         <article class="card simulator">
           <div class="section-title"><div><p class="eyebrow">TRY IT LOCALLY</p><h3>Voice simulator</h3></div><span class="demo-pill">DEMO</span></div>
-          <div id="chat" class="chat"><div class="bubble agent">CallPilot is ready. What would you like me to do?</div></div>
+          <div id="chat" class="chat"><div class="bubble agent">DialDo on the line. What should I get done?</div></div>
           <select id="userSelect" aria-label="Simulated user"></select>
           <form id="simulateForm"><button type="button" id="micButton" class="mic" aria-label="Speak">●</button><input id="simInput" autocomplete="off" placeholder="Type or speak a request" /><button aria-label="Send">↑</button></form>
         </article>
@@ -96,16 +103,16 @@
     </section>
 
     <section id="tools" class="view">
-      <div class="section-page"><p class="eyebrow">WHAT CALLPILOT CAN DO</p><h2>Capabilities</h2><p>These abilities are already installed. Just describe the result you want during a call—CallPilot chooses the right ones automatically.</p></div>
+      <div class="section-page"><p class="eyebrow">WHAT DIALDO CAN DO</p><h2>Capabilities</h2><p>These abilities are already installed. Just describe the result you want during a call—DialDo chooses the right ones automatically.</p></div>
       <article class="card capability-summary"><div><span class="capability-orb">✦</span><div><small>READY TO USE</small><h3><span id="installedToolCount">0</span> capabilities installed</h3><p>You never need to choose a tool while speaking.</p></div></div><div class="safety-key"><span><i class="auto"></i> Runs automatically</span><span><i class="confirm"></i> One confirmation</span></div></article>
-      <div class="tool-controls"><label><span>⌕</span><input id="toolSearch" type="search" placeholder="What do you want CallPilot to do?" autocomplete="off" /></label><div id="toolFilters"><button class="active" data-tool-filter="popular">Popular</button><button data-tool-filter="files">Files</button><button data-tool-filter="apps">Apps</button><button data-tool-filter="web">Web</button><button data-tool-filter="communication">Communication</button><button data-tool-filter="automation">Automation</button></div></div>
+      <div class="tool-controls"><label><span>⌕</span><input id="toolSearch" type="search" placeholder="What do you want DialDo to do?" autocomplete="off" /></label><div id="toolFilters"><button class="active" data-tool-filter="popular">Popular</button><button data-tool-filter="files">Files</button><button data-tool-filter="apps">Apps</button><button data-tool-filter="web">Web</button><button data-tool-filter="communication">Communication</button><button data-tool-filter="automation">Automation</button></div></div>
       <div id="toolGrid" class="tool-grid"></div>
       <div id="toolEmpty" class="card tool-empty" hidden>No capabilities match that search.</div>
     </section>
 
     <section id="setup" class="view">
-      <div class="section-page"><p class="eyebrow">YOUR CALLPILOT</p><h2>Setup & access</h2><p>Everything needed to receive calls and control this Mac, in one place.</p></div>
-      <article id="desktopSetupCard" class="card desktop-setup-card" hidden><div><span class="live"><i></i> CALLPILOT FOR MAC</span><h3 id="setupHeroTitle">Finish connecting this Mac</h3><p id="setupHeroText">Enter your access code, calling number, and PIN. CallPilot handles the technical setup.</p></div><button id="openOnboarding" class="primary">Continue setup</button></article>
+      <div class="section-page"><p class="eyebrow">YOUR DIALDO</p><h2>Setup & access</h2><p>Everything needed to receive calls and control this Mac, in one place.</p></div>
+      <article id="desktopSetupCard" class="card desktop-setup-card" hidden><div><span class="live"><i></i> DIALDO FOR MAC</span><h3 id="setupHeroTitle">Finish connecting this Mac</h3><p id="setupHeroText">Enter your access code, calling number, and PIN. DialDo handles the technical setup.</p></div><button id="openOnboarding" class="primary">Continue setup</button></article>
       <article id="billingCard" class="card billing-card" hidden>
         <div class="billing-offer"><span id="billingBadge">LAUNCH OFFER</span><h3 id="billingTitle">Free through August 15</h3><p id="billingMessage">Then $4.99/month for your personal number and Mac agent. Cancel anytime.</p></div>
         <div class="billing-price"><strong><small>$</small>4.99</strong><span>per month<br>after launch</span></div>
@@ -144,7 +151,7 @@
           <label><span>Completion notification</span><select id="quickUserNotify"><option value="none">Only when requested</option><option value="sms">SMS after every task</option><option value="email">Email after every task</option></select></label>
           <label><span>Email or SMS destination</span><input id="quickUserNotifyTo" placeholder="alice@example.com" /></label>
         </div>
-        <label class="quick-purchase-consent"><input id="quickPurchaseConsent" type="checkbox" required /><span><b>Approve dedicated number setup.</b> CallPilot will reuse a free owned number when possible; otherwise this click purchases one from your Twilio account and provider charges begin immediately.</span></label>
+        <label class="quick-purchase-consent"><input id="quickPurchaseConsent" type="checkbox" required /><span><b>Approve dedicated number setup.</b> DialDo will reuse a free owned number when possible; otherwise this click purchases one from your Twilio account and provider charges begin immediately.</span></label>
         <div id="quickUserProgress" class="quick-progress" hidden><i></i><span>Finding the lowest-cost available number…</span></div>
         <p id="quickUserError" class="form-error"></p>
         <div class="modal-actions"><button type="button" class="secondary" data-close="quickUserDialog">Cancel</button><button id="quickUserSubmit" class="primary" type="submit">Create user & connect number</button></div>
@@ -187,7 +194,7 @@
   <dialog id="onboardingDialog" class="onboarding-modal">
     <form id="onboardingForm">
       <div class="onboarding-side">
-        <div class="onboarding-logo"><span class="brandmark"><i></i><i></i><i></i></span><div><strong>CallPilot</strong><small>MAC SETUP</small></div></div>
+        <div class="onboarding-logo"><span class="brandmark" aria-hidden="true"><i></i><i></i><i></i></span><div><strong>DialDo</strong><small>VOICE → ACTION</small></div></div>
         <div class="setup-progress"><button type="button" data-onboarding-step="0" class="active"><i>1</i><span>Activate<small>Code, caller & PIN</small></span></button><button type="button" data-onboarding-step="1"><i>2</i><span>Mac access<small>Apple permissions</small></span></button></div>
         <div class="onboarding-private"><b>No provider keys on this Mac</b><p>The gateway, Twilio routing, OpenAI access, model, workspace, and startup settings are configured automatically.</p></div>
       </div>
@@ -195,22 +202,22 @@
         <button id="closeOnboarding" type="button" class="onboarding-close" aria-label="Close">×</button>
         <section class="onboarding-panel active" data-panel="0">
           <p class="eyebrow">FREE LAUNCH ACCESS</p><h2>Free through August 15. Then $4.99/month.</h2><p class="onboarding-lead">No card is required today. Your access code securely enrolls this Mac and claims a dedicated Twilio number; service address and provider keys are automatic.</p>
-          <div class="launch-plan"><b>CallPilot Personal</b><span><strong>$0</strong> through Aug 15, 2026</span><span><strong>$4.99/month</strong> starting Aug 16 · cancel anytime</span></div>
+          <div class="launch-plan"><b>DialDo Personal</b><span><strong>$0</strong> through Aug 15, 2026</span><span><strong>$4.99/month</strong> starting Aug 16 · cancel anytime</span></div>
           <div class="automatic-setup"><span>✓ Secure gateway</span><span>✓ Dedicated number</span><span>✓ Home-folder access</span><span>✓ Starts at login</span></div>
           <div class="wizard-grid activation-grid">
-            <label class="wide"><span>Your access code</span><input id="setupAccessCode" type="password" autocomplete="off" maxlength="300" placeholder="Enter the code from the CallPilot owner" /><small>Used once to enroll this installation. It is never saved on the Mac.</small></label>
+            <label class="wide"><span>Your access code</span><input id="setupAccessCode" type="password" autocomplete="off" maxlength="300" placeholder="Enter the code from the DialDo owner" /><small>Used once to enroll this installation. It is never saved on the Mac.</small></label>
             <label><span>Phone allowed to call</span><input id="setupAllowedCaller" type="tel" inputmode="tel" autocomplete="tel" placeholder="(312) 555-0101" /><small>US numbers may be entered normally. International numbers need their + country code.</small></label>
             <label><span>Voice PIN</span><input id="setupVoicePin" type="password" inputmode="numeric" autocomplete="new-password" pattern="[0-9]{4,12}" maxlength="12" placeholder="4–12 digits" /><small>You will say this PIN at the start of each call.</small></label>
           </div>
-          <div class="keychain-note"><span>🔒</span><div><b>One Apple security prompt</b><p>After you click Activate, macOS may ask for your Mac login password. Choose <strong>Always Allow</strong> once so CallPilot can securely remember this installation.</p></div></div>
+          <div class="keychain-note"><span>🔒</span><div><b>One Apple security prompt</b><p>After you click Activate, macOS may ask for your Mac login password. Choose <strong>Always Allow</strong> once so DialDo can securely remember this installation.</p></div></div>
           <label class="legal-check activation-consent"><input id="setupActivationConsent" type="checkbox" /><span>I accept the free launch terms, authorize one dedicated Twilio number, and understand voice transcription can make mistakes and local call-recording laws apply. I will not be charged automatically unless I separately add a payment method.</span></label>
           <div id="onboardingProgress" class="quick-progress" hidden><i></i><span>Securely enrolling this Mac…</span></div>
         </section>
         <section class="onboarding-panel" data-panel="1">
-          <p class="eyebrow">PHONE AGENT CONNECTED</p><h2>Your number is ready.</h2><p class="onboarding-lead">CallPilot has configured the gateway, caller allowlist, PIN, home-folder workspace, low-cost model, SMS completion notifications, and launch at login.</p>
-          <div class="assigned-number"><small>YOUR PERSONAL CALLPILOT NUMBER</small><strong id="setupPersonalNumber">Connecting…</strong><button id="copySetupNumber" type="button" class="secondary">Copy number</button></div>
-          <div class="permission-wizard"><article><div><b>Accessibility <span id="setupPermissionAccessibility">Required</span></b><p>Allows app control, typing, clicking, brightness, and lock actions.</p></div><button type="button" class="secondary" data-permission="accessibility">Enable</button></article><article><div><b>Application Control <span id="setupPermissionAppManagement">Required</span></b><p>Asks macOS to let CallPilot control Finder and supported applications.</p></div><button type="button" class="secondary" data-permission="automation">Enable</button></article><article><div><b>Screen Recording <span id="setupPermissionScreen">Recommended</span></b><p>Registers CallPilot and allows visual verification when ordinary automation is insufficient.</p></div><button type="button" class="secondary" data-permission="screenRecording">Enable</button></article><article><div><b>Full Disk Access <span id="setupPermissionFiles">Recommended</span></b><p>Allows tasks involving protected files outside ordinary home folders.</p></div><button type="button" class="secondary" data-permission="fullDisk">Open Settings</button></article></div>
-          <div class="restart-note"><b>Apple requires these clicks</b><p>macOS does not let any installer approve control permissions for itself. Grant what you need, return here, and CallPilot will restart automatically.</p></div>
+          <p class="eyebrow">PHONE AGENT CONNECTED</p><h2>Your number is ready.</h2><p class="onboarding-lead">DialDo has configured the gateway, caller allowlist, PIN, home-folder workspace, low-cost model, SMS completion notifications, and launch at login.</p>
+          <div class="assigned-number"><small>YOUR PERSONAL DIALDO NUMBER</small><strong id="setupPersonalNumber">Connecting…</strong><button id="copySetupNumber" type="button" class="secondary">Copy number</button></div>
+          <div class="permission-wizard"><article><div><b>Accessibility <span id="setupPermissionAccessibility">Required</span></b><p>Allows app control, typing, clicking, brightness, and lock actions.</p></div><button type="button" class="secondary" data-permission="accessibility">Enable</button></article><article><div><b>Application Control <span id="setupPermissionAppManagement">Required</span></b><p>Asks macOS to let DialDo control Finder and supported applications.</p></div><button type="button" class="secondary" data-permission="automation">Enable</button></article><article><div><b>Screen Recording <span id="setupPermissionScreen">Recommended</span></b><p>Registers DialDo and allows visual verification when ordinary automation is insufficient.</p></div><button type="button" class="secondary" data-permission="screenRecording">Enable</button></article><article><div><b>Full Disk Access <span id="setupPermissionFiles">Recommended</span></b><p>Allows tasks involving protected files outside ordinary home folders.</p></div><button type="button" class="secondary" data-permission="fullDisk">Open Settings</button></article></div>
+          <div class="restart-note"><b>Apple requires these clicks</b><p>macOS does not let any installer approve control permissions for itself. Grant what you need, return here, and DialDo will restart automatically.</p></div>
         </section>
         <div class="onboarding-actions"><span id="onboardingError"></span><button id="onboardingNext" type="button" class="primary">Activate & claim number</button></div>
       </div>

@@ -66,13 +66,13 @@ export class GoogleService {
     if (!attachments.length) {
       raw = [`To: ${to}`, `Subject: ${cleanSubject}`, "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", body].join("\r\n");
     } else {
-      const boundary = `callpilot-${randomBytes(16).toString("hex")}`;
+      const boundary = `dialdo-${randomBytes(16).toString("hex")}`;
       const parts = [`To: ${to}`, `Subject: ${cleanSubject}`, "MIME-Version: 1.0", `Content-Type: multipart/mixed; boundary="${boundary}"`, "",
         `--${boundary}`, "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: 8bit", "", body];
       let total = 0;
       for (const attachment of attachments) {
         const data = await readFile(attachment); total += data.length;
-        if (total > 20 * 1024 * 1024) throw new Error("Email attachments exceed the 20 MB CallPilot limit.");
+        if (total > 20 * 1024 * 1024) throw new Error("Email attachments exceed the 20 MB DialDo limit.");
         const filename = path.basename(attachment).replace(/["\r\n]/g, "_");
         const mime = mimeType(filename);
         const encoded = data.toString("base64").match(/.{1,76}/g)?.join("\r\n") ?? "";
@@ -101,7 +101,7 @@ export class GoogleService {
   async uploadFile(userId: string, file: string, folderId?: string) {
     const data = await readFile(file);
     if (data.length > 100 * 1024 * 1024) throw new Error("Drive uploads are limited to 100 MB per task in this MVP.");
-    const boundary = `callpilot-${randomBytes(16).toString("hex")}`;
+    const boundary = `dialdo-${randomBytes(16).toString("hex")}`;
     const metadata = JSON.stringify({ name: path.basename(file), ...(folderId ? { parents: [folderId] } : {}) });
     const body = Buffer.concat([
       Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: ${mimeType(file)}\r\n\r\n`),
@@ -146,14 +146,21 @@ export class GoogleService {
     if (this.config.google.refreshToken) return this.config.google.refreshToken;
     if (process.platform !== "darwin") return undefined;
     try {
-      const { stdout } = await execFileAsync("security", ["find-generic-password", "-a", `callpilot:${userId}`, "-s", "google-refresh-token", "-w"]);
+      const { stdout } = await execFileAsync("security", ["find-generic-password", "-a", `dialdo:${userId}`, "-s", "google-refresh-token", "-w"]);
       return stdout.trim();
-    } catch { return undefined; }
+    } catch {
+      try {
+        const { stdout } = await execFileAsync("security", ["find-generic-password", "-a", `callpilot:${userId}`, "-s", "google-refresh-token", "-w"]);
+        const token = stdout.trim();
+        await this.saveRefreshToken(userId, token);
+        return token;
+      } catch { return undefined; }
+    }
   }
 
   private async saveRefreshToken(userId: string, token: string) {
     if (process.platform !== "darwin") throw new Error("Set GOOGLE_REFRESH_TOKEN manually on this platform; automatic storage currently requires macOS Keychain.");
-    await execFileAsync("security", ["add-generic-password", "-U", "-a", `callpilot:${userId}`, "-s", "google-refresh-token", "-w", token]);
+    await execFileAsync("security", ["add-generic-password", "-U", "-a", `dialdo:${userId}`, "-s", "google-refresh-token", "-w", token]);
     logger.info({ userId }, "Google refresh token stored in macOS Keychain");
   }
 }

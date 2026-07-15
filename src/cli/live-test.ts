@@ -110,7 +110,7 @@ await check("High-impact intent routing", async () => {
 await check("OpenAI speech round-trip", async () => {
   if (config.speech.provider !== "openai") return "local speech selected; cloud speech skipped";
   const speech = new SpeechService(config);
-  const audio = await speech.synthesize("CallPilot audio test.");
+  const audio = await speech.synthesize("DialDo audio test.");
   if (audio.length < 100) throw new Error("TTS returned insufficient audio.");
   const transcript = await speech.transcribe(audio);
   if (!/call\s*pilot|audio test/i.test(transcript)) throw new Error(`Unexpected transcript: ${transcript.slice(0, 80)}`);
@@ -169,7 +169,7 @@ await check("Headless browser automation", async () => {
 });
 
 await check("Media webhook", async () => {
-  const testConfig = { ...config, publicBaseUrl: "https://callpilot.invalid" };
+  const testConfig = { ...config, publicBaseUrl: "https://dialdo.invalid" };
   const xml = mediaVoiceXml(testConfig, "+13125550101", "+13125550102", true);
   if (!xml.includes("/media-stream") || !xml.includes("calledNumber") || !xml.includes("Say your PIN")) throw new Error("Generated TwiML is incomplete.");
   return "bidirectional stream, dialed-number routing, and PIN greeting present";

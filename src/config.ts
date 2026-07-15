@@ -7,7 +7,7 @@ const optionalUrl = z.preprocess((value) => value === "" ? undefined : value, z.
 const schema = z.object({
   PORT: z.coerce.number().default(8787),
   PUBLIC_BASE_URL: optionalUrl,
-  DATA_DIR: z.string().default("./agentic-calls-data"),
+  DATA_DIR: z.string().default("./dialdo-data"),
   WORKSPACE_ROOT: z.string().default(process.cwd()),
   WORKFLOWS_FILE: z.string().default("./workflows.json"),
   LOG_LEVEL: z.string().default("info"),

@@ -15,7 +15,7 @@ const created: string[] = [];
 afterEach(async () => { await Promise.all(created.splice(0).map((folder) => rm(folder, { recursive: true, force: true }))); });
 
 async function setup(production = false) {
-  const dataDir = await mkdtemp(path.join(os.tmpdir(), "callpilot-orchestrator-")); created.push(dataDir);
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), "dialdo-orchestrator-")); created.push(dataDir);
   const appConfig = { ...config, production, dataDir, requirePin: production, allowedCallers: new Set<string>(), openai: { ...config.openai, apiKey: undefined } };
   const store = new TaskStore(dataDir); await store.load(); const tools = new ToolRegistry();
   const notifier = { send: async () => undefined } as unknown as Notifier;

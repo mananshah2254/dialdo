@@ -12,7 +12,7 @@ afterEach(async () => { await Promise.all(created.splice(0).map((folder) => rm(f
 
 describe("integration intent resolution", () => {
   it("uses the profile email and fuzzy-matches a spoken attachment name", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "callpilot-email-")); created.push(root); const attachment = path.join(root, "Manan_Q3 Pitch.pptx"); await writeFile(attachment, "presentation");
+    const root = await mkdtemp(path.join(os.tmpdir(), "dialdo-email-")); created.push(root); const attachment = path.join(root, "Manan_Q3 Pitch.pptx"); await writeFile(attachment, "presentation");
     let sent: { to: string; attachments: string[] } | undefined;
     const google = { configured: () => true, sendEmail: async (_userId: string, to: string, _subject: string, _body: string, attachments: string[]) => { sent = { to, attachments }; return { ok: true, summary: "sent" }; } } as unknown as GoogleService;
     const registry = createRegistry({ ...config, workspaceRoot: root }, google);

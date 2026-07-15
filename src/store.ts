@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { mkdir } from "node:fs/promises";
+import { access, mkdir, rename } from "node:fs/promises";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { TaskRecord, UserProfile } from "./types.js";
@@ -11,7 +11,23 @@ export class TaskStore extends EventEmitter {
 
   async load() {
     await mkdir(this.dataDir, { recursive: true, mode: 0o700 });
-    this.db = new DatabaseSync(path.join(this.dataDir, "callpilot.sqlite"));
+    const databaseFile = path.join(this.dataDir, "dialdo.sqlite");
+    const legacyDatabaseFile = path.join(this.dataDir, "callpilot.sqlite");
+    try {
+      await access(databaseFile);
+    } catch {
+      try {
+        await access(legacyDatabaseFile);
+        for (const suffix of ["", "-wal", "-shm"]) {
+          try { await rename(`${legacyDatabaseFile}${suffix}`, `${databaseFile}${suffix}`); } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+          }
+        }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+    }
+    this.db = new DatabaseSync(databaseFile);
     this.db.exec(`
       PRAGMA journal_mode=WAL;
       PRAGMA foreign_keys=ON;

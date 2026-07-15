@@ -12,13 +12,13 @@ For more than one Mac, deploy the central service from `Dockerfile.control-plane
 4. Set `PUBLIC_BASE_URL`, Twilio credentials, and `PHONE_MODE=twilio-media`. Run `npm run doctor`.
 5. In the dashboard, use **Users & numbers → Onboard user** for the guarded one-form path. It reuses an unassigned owned number before purchasing, configures the webhook, and creates the profile atomically. Terminal-only deployments may use `npm run users -- add` and `npm run provision:twilio -- --user=<id>`; purchasing requires the explicit `--purchase` flag.
 6. Build and test with `npm run check`. On macOS, run `npm run install:service` to install the per-user LaunchAgent.
-7. In the local dashboard's Setup view, grant CallPilot Accessibility and Automation for supported app control, Full Disk Access only when the user's chosen workspace requires it, and Screen Recording only for screenshot-guided visual control. App Management is only relevant if a requested workflow installs, updates, or deletes another application bundle. Restart CallPilot after changing Screen Recording permission.
+7. In the local dashboard's Setup view, grant DialDo Accessibility and Automation for supported app control, Full Disk Access only when the user's chosen workspace requires it, and Screen Recording only for screenshot-guided visual control. App Management is only relevant if a requested workflow installs, updates, or deletes another application bundle. Restart DialDo after changing Screen Recording permission.
 8. Configure provider spend alerts, call-duration limits, and an operational contact.
 9. Edit `workflows.json` so morning/evening app names, websites, repository directory, and media links match the owner. Defaults are examples and continue past missing optional apps.
 
 ## Google email and calendar
 
-Create a Google Cloud OAuth Desktop client, enable Gmail and Calendar APIs, and add the client ID/secret to `.env`. Start CallPilot and open `http://127.0.0.1:8787/auth/google/start?user=<id>`. Each refresh token is stored in macOS Keychain under service `google-refresh-token`, account `callpilot:<id>`.
+Create a Google Cloud OAuth Desktop client, enable Gmail and Calendar APIs, and add the client ID/secret to `.env`. Start DialDo and open `http://127.0.0.1:8787/auth/google/start?user=<id>`. Each refresh token is stored in macOS Keychain under service `google-refresh-token`, account `dialdo:<id>`.
 
 Only `gmail.send`, `calendar.events`, and `drive.file` scopes are requested. The app cannot read the mailbox or calendar; Drive access is limited to files created or opened by this app under Google's `drive.file` scope.
 
@@ -38,9 +38,9 @@ Benchmark latency before production. On an underpowered machine, cloud speech is
 ## Monitoring and recovery
 
 - Health probe: `GET /health` returns only `{ "ok": true }`.
-- Local task/audit database: `agentic-calls-data/callpilot.sqlite` with WAL enabled.
-- LaunchAgent logs: `agentic-calls-data/logs/`.
-- Service status: `launchctl print gui/$(id -u)/com.callpilot.agent`.
+- Local task/audit database: `dialdo-data/dialdo.sqlite` with WAL enabled.
+- LaunchAgent logs: `dialdo-data/logs/`.
+- Service status: `launchctl print gui/$(id -u)/com.dialdo.agent`.
 - Back up the SQLite file only while the process is stopped, or use SQLite's online backup tooling including WAL state.
 - Test a real call after every tunnel, provider, macOS, Chrome, Node, or model change.
 - Test MMS delivery before relying on render screenshots. It requires an MMS-capable Twilio number, `PUBLIC_BASE_URL`, and the `/public-artifacts/` tunnel path; temporary links expire after one hour.

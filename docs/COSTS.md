@@ -4,7 +4,7 @@ Research date: July 14, 2026. USD, US local numbers, excluding taxes, regulatory
 
 ## Customer price and margin guardrails
 
-CallPilot Personal is **free through August 15, 2026**, then **$4.99/month per Mac and dedicated number**. No card is required during the launch period; customers can optionally add one early, with billing beginning after the free cutoff. The included fair-use limits are 60 call minutes, 1,000 managed AI requests, and 50 SMS/MMS notifications per calendar month.
+DialDo Personal is **free through August 15, 2026**, then **$4.99/month per Mac and dedicated number**. No card is required during the launch period; customers can optionally add one early, with billing beginning after the free cutoff. The included fair-use limits are 60 call minutes, 1,000 managed AI requests, and 50 SMS/MMS notifications per calendar month.
 
 At Stripe's standard US online-card rate of 2.9% + $0.30, a successful $4.99 domestic-card charge has an estimated $0.44 processing fee and leaves about $4.55 before refunds, taxes, disputes, carrier, AI, speech, hosting, and support. Under the low-cost workload below, estimated service cost is roughly $2.05/user/month, leaving about $2.50 gross contribution. Cloud speech can reduce that to roughly $1.55–$2.05, and ConversationRelay would exceed the subscription price at the stated 60-minute workload. Keep the managed Media Streams design and measure actual use before promising unlimited service.
 

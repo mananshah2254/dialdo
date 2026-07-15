@@ -20,7 +20,7 @@ function showView(id) {
   document.querySelectorAll(".view,.nav").forEach((el) => el.classList.remove("active"));
   $(`#${id}`)?.classList.add("active");
   $(`.nav[data-view='${id}']`)?.classList.add("active");
-  $("h1").textContent = ({ home: "Command center", calls: "Call history", users: "Users & numbers", costs: "Usage & costs", tools: "Capabilities", setup: "Setup" })[id] || "CallPilot";
+  $("h1").textContent = ({ home: "Command center", calls: "Call history", users: "Users & numbers", costs: "Usage & costs", tools: "Capabilities", setup: "Setup" })[id] || "DialDo";
 }
 
 function money(value, digits = 2) { return `$${Number(value || 0).toFixed(digits)}`; }
@@ -85,7 +85,7 @@ function render() {
       <div class="user-details"><div class="detail"><small>WORKSPACE</small><span title="${escapeHtml(user.workspaceRoot)}">${escapeHtml(user.workspaceRoot)}</span></div><div class="detail"><small>APPROVED CALLERS</small><span>${user.allowedCallers.length} number${user.allowedCallers.length === 1 ? "" : "s"}</span></div><div class="detail"><small>NOTIFICATION</small><span>${escapeHtml(user.notifyChannel)}${user.notifyTo ? ` · ${escapeHtml(user.notifyTo)}` : ""}</span></div><div class="detail"><small>MODEL TOKENS</small><span>${money(row.estimatedUsd, 4)} · ${row.tasks || 0} tasks</span></div></div>
       <div class="user-actions"><button class="secondary" data-edit="${escapeHtml(user.id)}">Edit profile</button><button class="${user.enabled ? "danger" : "secondary"}" data-toggle="${escapeHtml(user.id)}">${user.enabled ? "Disable access" : "Enable access"}</button></div>
     </article>`;
-  }).join("") : `<article class="card empty"><span>♙</span><p>No user profiles</p><small>Add the first user to create a personal voice agent.</small></article>`;
+  }).join("") : `<article class="card empty"><span>◉</span><p>No user profiles</p><small>Add the first user to create a personal voice agent.</small></article>`;
 
   $("#costActual").textContent = money(usage.totals?.estimatedUsd, 4);
   $("#inputTokens").textContent = Number(usage.totals?.inputTokens || 0).toLocaleString();
@@ -176,8 +176,8 @@ function renderBilling() {
   card.hidden = !(state.desktop?.isDesktopApp && state.managed && billing);
   if (!billing) return;
   const labels = { launch_free: "FREE LAUNCH", trialing: "TRIAL ACTIVE", active: "ACTIVE", grace: "PAYMENT DUE", inactive: "ACTION REQUIRED", disabled: "BILLING DISABLED" };
-  $("#billingBadge").textContent = labels[billing.state] || "CALLPILOT PERSONAL";
-  $("#billingTitle").textContent = billing.state === "launch_free" ? "Free through August 15" : billing.state === "active" ? "CallPilot Personal is active" : billing.state === "trialing" ? "Your free period is active" : billing.state === "grace" ? "Update your payment method" : billing.state === "inactive" ? "Reactivate CallPilot" : "CallPilot Personal";
+  $("#billingBadge").textContent = labels[billing.state] || "DIALDO PERSONAL";
+  $("#billingTitle").textContent = billing.state === "launch_free" ? "Free through August 15" : billing.state === "active" ? "DialDo Personal is active" : billing.state === "trialing" ? "Your free period is active" : billing.state === "grace" ? "Update your payment method" : billing.state === "inactive" ? "Reactivate DialDo" : "DialDo Personal";
   $("#billingMessage").textContent = billing.message || "Then $4.99/month for your personal number and Mac agent. Cancel anytime.";
   const limits = billing.limits || {}; const usage = billing.usage || {};
   $("#billingCallUsage").textContent = `${Math.ceil(Number(usage.callSeconds || 0) / 60)} / ${limits.callMinutes || 60} call min`;
@@ -223,7 +223,7 @@ document.querySelectorAll("[data-permission]").forEach((button) => button.addEve
     const granted = button.dataset.permission === "accessibility" ? result.accessibility
       : button.dataset.permission === "automation" ? result.automation
       : button.dataset.permission === "screenRecording" ? result.screenRecording : false;
-    notify(granted ? `${labels[button.dataset.permission]} is enabled.` : `Approve CallPilot in ${labels[button.dataset.permission] || "System Settings"}, then return here.`);
+    notify(granted ? `${labels[button.dataset.permission]} is enabled.` : `Approve DialDo in ${labels[button.dataset.permission] || "System Settings"}, then return here.`);
     setTimeout(refresh, 1500);
   } catch (error) { notify(error.message, true); }
 }));
@@ -512,7 +512,7 @@ async function activateManagedMac() {
   const accessCode = $("#setupAccessCode").value.trim();
   const caller = normalizeCallerNumber($("#setupAllowedCaller").value);
   const pin = $("#setupVoicePin").value;
-  if (!accessCode) throw new Error("Enter the access code supplied by the CallPilot owner.");
+  if (!accessCode) throw new Error("Enter the access code supplied by the DialDo owner.");
   if (!caller) throw new Error("Enter a valid phone number. US numbers can be entered with or without +1.");
   if (!/^\d{4,12}$/.test(pin)) throw new Error("Choose a 4–12 digit numeric PIN.");
   if (!$("#setupActivationConsent").checked) throw new Error("Approve the number assignment and safety notice to continue.");

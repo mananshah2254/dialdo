@@ -117,8 +117,8 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     }
   });
 
-  app.get("/billing/success", (_req, res) => res.type("html").send("<!doctype html><meta charset=utf-8><title>CallPilot activated</title><style>body{font:18px system-ui;background:#07100d;color:#eafff4;display:grid;place-items:center;min-height:100vh}main{max-width:560px;padding:40px;text-align:center}h1{color:#baff31}</style><main><h1>CallPilot is activated</h1><p>Your subscription is ready. Return to the CallPilot app and continue setup.</p></main>"));
-  app.get("/billing/cancel", (_req, res) => res.type("html").send("<!doctype html><meta charset=utf-8><title>Checkout canceled</title><style>body{font:18px system-ui;background:#07100d;color:#eafff4;display:grid;place-items:center;min-height:100vh}main{max-width:560px;padding:40px;text-align:center}</style><main><h1>Checkout canceled</h1><p>No payment was made. Return to CallPilot whenever you are ready.</p></main>"));
+  app.get("/billing/success", (_req, res) => res.type("html").send("<!doctype html><meta charset=utf-8><title>DialDo activated</title><style>body{font:18px system-ui;background:#07100d;color:#eafff4;display:grid;place-items:center;min-height:100vh}main{max-width:560px;padding:40px;text-align:center}h1{color:#baff31}</style><main><h1>DialDo is activated</h1><p>Your subscription is ready. Return to the DialDo app and continue setup.</p></main>"));
+  app.get("/billing/cancel", (_req, res) => res.type("html").send("<!doctype html><meta charset=utf-8><title>Checkout canceled</title><style>body{font:18px system-ui;background:#07100d;color:#eafff4;display:grid;place-items:center;min-height:100vh}main{max-width:560px;padding:40px;text-align:center}</style><main><h1>Checkout canceled</h1><p>No payment was made. Return to DialDo whenever you are ready.</p></main>"));
 
   app.get("/public-artifacts/:name", async (req, res) => {
     if (!/^[a-f0-9]{64}\.(?:png|jpg|jpeg)$/.test(req.params.name)) return res.status(404).send("Not found");
@@ -244,7 +244,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
       if (store.getMonthlyUsage(deviceId).smsMessages >= billing.maxSmsMessages) return res.status(429).json({ error: "Monthly SMS allowance reached.", billing: billingPayload(deviceId) });
       const input = z.object({ to: z.string().regex(/^\+[1-9]\d{7,14}$/), body: z.string().trim().min(1).max(1500), mediaUrl: z.string().url().optional() }).parse(req.body);
       const number = store.getNumberForDevice(deviceId); if (!number) return res.status(409).json({ error: "This device has no assigned number." });
-      if (input.mediaUrl && !input.mediaUrl.startsWith(`${publicUrl}/public-artifacts/`)) return res.status(400).json({ error: "Only managed CallPilot artifacts may be attached." });
+      if (input.mediaUrl && !input.mediaUrl.startsWith(`${publicUrl}/public-artifacts/`)) return res.status(400).json({ error: "Only managed DialDo artifacts may be attached." });
       const now = Date.now(); const recent = (messageTimes.get(deviceId) ?? []).filter((time) => now - time < 60_000);
       if (recent.length >= 10) return res.status(429).json({ error: "Device message limit reached. Try again shortly." });
       recent.push(now); messageTimes.set(deviceId, recent);
@@ -298,10 +298,10 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     if (!valid) return res.status(403).send("Invalid signature");
     const caller = String(req.body.From ?? "unknown"); const phone = String(req.body.To ?? ""); const route = store.getNumberByPhone(phone);
     if (!route) return res.type("text/xml").send("<Response><Say>This number is not assigned.</Say><Hangup/></Response>");
-    if (!entitlementFor(route.deviceId).allowed) return res.type("text/xml").send("<Response><Say>Your CallPilot subscription needs attention. Open the app to reactivate service.</Say><Hangup/></Response>");
+    if (!entitlementFor(route.deviceId).allowed) return res.type("text/xml").send("<Response><Say>Your DialDo subscription needs attention. Open the app to reactivate service.</Say><Hangup/></Response>");
     const usage = store.getMonthlyUsage(route.deviceId);
     if (usage.callSeconds >= billing.maxCallMinutes * 60) return res.type("text/xml").send("<Response><Say>Your monthly calling allowance has been reached. Open the app for details.</Say><Hangup/></Response>");
-    if (devices.get(route.deviceId)?.readyState !== WebSocket.OPEN) return res.type("text/xml").send("<Response><Say>Your CallPilot Mac is offline. Please try again when it is awake and connected.</Say><Hangup/></Response>");
+    if (devices.get(route.deviceId)?.readyState !== WebSocket.OPEN) return res.type("text/xml").send("<Response><Say>Your DialDo Mac is offline. Please try again when it is awake and connected.</Say><Hangup/></Response>");
     const stream = `${wsBase(publicUrl)}/media-stream/${route.routeToken}`;
     return res.type("text/xml").send(`<?xml version="1.0" encoding="UTF-8"?><Response><Say>Automated assistant. Say your PIN.</Say><Connect><Stream url="${xmlEscape(stream)}"><Parameter name="caller" value="${xmlEscape(caller)}"/><Parameter name="calledNumber" value="${xmlEscape(phone)}"/></Stream></Connect><Hangup/></Response>`);
   });
@@ -374,5 +374,5 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
 
 if (process.argv[1] && new URL(import.meta.url).pathname === path.resolve(process.argv[1])) {
   const created = await createControlPlane();
-  created.server.listen(created.options.PORT, "0.0.0.0", () => logger.info({ port: created.options.PORT }, "CallPilot control plane listening"));
+  created.server.listen(created.options.PORT, "0.0.0.0", () => logger.info({ port: created.options.PORT }, "DialDo control plane listening"));
 }

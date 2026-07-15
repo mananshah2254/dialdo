@@ -6,9 +6,9 @@ import { fileURLToPath } from "node:url";
 
 if (process.platform !== "darwin") throw new Error("This installer currently supports macOS LaunchAgents.");
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const label = "com.callpilot.agent";
+const label = "com.dialdo.agent";
 const agents = path.join(os.homedir(), "Library", "LaunchAgents");
-const logs = path.join(root, "agentic-calls-data", "logs");
+const logs = path.join(root, "dialdo-data", "logs");
 const plist = path.join(agents, `${label}.plist`);
 const escape = (value) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 

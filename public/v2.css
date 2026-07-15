@@ -11,7 +11,12 @@ body:before{opacity:.025;background-size:90px 90px}
 .ambient{filter:blur(100px)}.ambient.one{background:#ff7048;opacity:.18;right:-7%;top:-17%}.ambient.two{background:#7f6dff;opacity:.12;left:30%;bottom:-18%}
 aside{width:248px;background:rgba(248,245,238,.86);border-color:var(--line);backdrop-filter:blur(28px);padding:30px 20px}
 .brand{font-family:'Plus Jakarta Sans';padding:0 10px 34px;gap:11px}.brand>div{display:grid}.brand strong{font-size:18px;letter-spacing:-.5px}.brand small{font:500 7px 'DM Mono';letter-spacing:2px;color:#8b8275;margin-top:2px}
-.brandmark{background:var(--text);box-shadow:8px 8px 0 var(--acid);border-radius:10px;transform:rotate(-3deg)}
+.brandmark{position:relative;overflow:visible;background:var(--orange);box-shadow:7px 7px 0 var(--acid);border-radius:11px;transform:rotate(-3deg);isolation:isolate;transition:transform .35s cubic-bezier(.34,1.56,.64,1)}
+.brandmark i{display:none}
+.brandmark:before{content:"D";position:absolute;inset:0;display:grid;place-items:center;color:#fffdf8;font:800 20px/1 'Plus Jakarta Sans';letter-spacing:-2px;transform:translateX(-1px)}
+.brandmark:after{content:"";position:absolute;right:5px;bottom:5px;width:5px;height:5px;border:2px solid var(--orange);border-radius:50%;background:var(--acid);box-shadow:0 0 0 1px #181713;animation:dialdoPing 2.4s ease-in-out infinite}
+.brand:hover .brandmark,.onboarding-logo:hover .brandmark{transform:rotate(3deg) scale(1.05)}
+@keyframes dialdoPing{0%,70%,100%{transform:scale(1)}82%{transform:scale(1.45)}}
 .nav{font:600 12px 'Plus Jakarta Sans';color:#777064;padding:12px 13px}.nav span{color:#8b8377}.nav:hover{background:#ebe6dc;color:#191814;transform:translateX(2px)}.nav.active{background:var(--text);color:#fffdf8;box-shadow:5px 5px 0 #ff5c35}.nav.active span{color:var(--acid)}
 .security{background:#e4f5e8;border-color:#b6d8c1}.shield{background:#caebd3;color:#137345}.security b{color:#174c30}.security small{color:#518067}
 main{margin-left:248px;padding:30px 42px 70px}
@@ -60,3 +65,21 @@ header{margin-bottom:27px}.eyebrow{font:500 8px 'DM Mono';letter-spacing:1.8px;c
 .setup-essentials{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}.essential-card{padding:17px;display:grid;grid-template-columns:34px 1fr auto;gap:10px;align-items:center;border-radius:16px}.essential-icon{width:34px;height:34px;border-radius:10px;background:#f0ece4;display:grid;place-items:center;color:#ff5c35}.essential-card small{display:block;font:600 6px 'DM Mono';letter-spacing:1px;color:#91887b}.essential-card b{display:block;font-size:9px;margin:4px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}.essential-card p{font-size:7px;color:#847b70;line-height:1.4}.essential-card>i{width:19px;height:19px;border-radius:50%;display:grid;place-items:center;font:700 8px 'DM Mono';font-style:normal}.essential-card>i.ready{background:#dff4e6;color:#167343}.essential-card>i.needed{background:#fff0d7;color:#946217}.integration-card{display:flex;align-items:center;justify-content:space-between;padding:20px 24px;margin-top:14px;border-radius:18px}.integration-card>div{display:flex;align-items:center;gap:13px}.integration-icon{width:38px;height:38px;border-radius:11px;background:#fff;color:#4285f4;display:grid;place-items:center;font-weight:800;box-shadow:0 4px 14px #0001}.integration-card small{font:600 6px 'DM Mono';letter-spacing:1px;color:#958c80}.integration-card h3{font-size:12px;margin:4px 0}.integration-card p{font-size:8px;color:#81786d}.integration-card>a{border:1px solid #d7d0c5;border-radius:9px;padding:9px 12px;color:#ff5c35;text-decoration:none;font-size:8px;font-weight:700}.advanced-setup{padding:0;margin-top:14px;border-radius:18px;overflow:hidden}.advanced-setup>summary{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;cursor:pointer;font-size:9px;font-weight:700;list-style:none}.advanced-setup>summary::-webkit-details-marker{display:none}.advanced-setup>summary:after{content:"＋";color:#8c8377}.advanced-setup[open]>summary:after{content:"−"}.advanced-setup>summary span{margin-left:auto;margin-right:14px;font-size:7px;font-weight:500;color:#958c80}.advanced-setup .health-grid{padding:0 18px 14px}.advanced-setup .config-card{margin:0;border:0;border-top:1px solid #ddd6cb;border-radius:0;background:#f5f1e9;box-shadow:none}.keychain-note{display:flex;gap:10px;align-items:flex-start;margin-top:13px;padding:10px 12px;border:1px solid #c8d7e9;background:#eef5fb;border-radius:10px}.keychain-note>span{font-size:14px}.keychain-note b{font-size:9px}.keychain-note p{font-size:7px;line-height:1.45;color:#617080;margin-top:3px}.keychain-note strong{color:#344b65}
 @media(max-width:1150px){.tool-grid{grid-template-columns:repeat(2,1fr)}.setup-essentials{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:760px){.capability-summary,.tool-controls,.integration-card{align-items:flex-start;flex-direction:column}.tool-grid,.setup-essentials{grid-template-columns:1fr}.tool-controls>div{width:100%}.safety-key{margin-top:14px}}
+
+/* DialDo polish */
+::selection{background:var(--acid);color:#181713}
+:focus-visible{outline:2px solid #ff5c35;outline-offset:2px}
+.hero h2{font-size:52px;text-wrap:balance}
+.phone strong{font:700 22px 'DM Mono';color:var(--acid)}
+.phone button{transition:transform .2s}.phone button:hover{transform:scale(1.2)}
+.rings:before{content:"";position:absolute;inset:-14px;border-radius:50%;border:1px dashed #d7ff433d;animation:dialSpin 20s linear infinite}
+@keyframes dialSpin{to{transform:rotate(360deg)}}
+.ask-ticker{overflow:hidden;margin:22px 0 4px;padding:13px 0;border-block:1px solid var(--line);-webkit-mask-image:linear-gradient(90deg,transparent,#000 10%,#000 90%,transparent);mask-image:linear-gradient(90deg,transparent,#000 10%,#000 90%,transparent)}
+.ask-ticker>div{display:flex;gap:38px;width:max-content;animation:askTick 48s linear infinite}
+.ask-ticker span{display:flex;align-items:center;gap:38px;white-space:nowrap;font:600 11px 'Plus Jakarta Sans';color:#5d574d}
+.ask-ticker span:after{content:"✦";font-size:9px;color:#ff5c35}
+@keyframes askTick{to{transform:translateX(-50%)}}
+.metric{transition:transform .25s,box-shadow .25s}
+.metric:hover{transform:translateY(-3px);box-shadow:0 22px 45px #493b2518}
+.primary:active{transform:translate(2px,2px);box-shadow:2px 2px 0 #181713}
+@media(max-width:760px){.hero h2{font-size:38px}.ask-ticker{margin-top:16px}}

@@ -25,8 +25,8 @@ try {
     if (!id) throw new Error("--id is required and may contain letters, numbers, _ and -.");
     const existing = store.getUser(id);
     if (command === "add" && existing) throw new Error(`User ${id} already exists. Use update.`);
-    const pin = process.env.CALLPILOT_USER_PIN;
-    if (!existing && !pin) throw new Error("Set CALLPILOT_USER_PIN to a 4–12 digit PIN for the new user.");
+    const pin = process.env.DIALDO_USER_PIN || process.env.CALLPILOT_USER_PIN;
+    if (!existing && !pin) throw new Error("Set DIALDO_USER_PIN to a 4–12 digit PIN for the new user.");
     const phone = arg("phone") ?? existing?.phoneNumber;
     const callers = arg("callers")?.split(",").filter(Boolean).map((value) => e164(value, "Caller")) ?? existing?.allowedCallers;
     if (!callers?.length) throw new Error("--callers must contain at least one comma-separated E.164 phone number.");

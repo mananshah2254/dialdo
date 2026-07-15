@@ -1,9 +1,9 @@
 {
-  "name": "agentic-calls",
+  "name": "dialdo",
   "version": "0.1.0",
   "private": true,
   "description": "A local-first voice agent that turns phone calls into secure computer actions.",
-  "author": "CallPilot",
+  "author": "DialDo",
   "engines": { "node": ">=22.12.0" },
   "type": "module",
   "main": "dist/desktop.js",
@@ -20,10 +20,10 @@
     "users": "NODE_OPTIONS=--experimental-sqlite tsx src/cli/users.ts",
     "provision:twilio": "NODE_OPTIONS=--experimental-sqlite tsx src/cli/provision-twilio.ts",
     "install:service": "node scripts/install-launch-agent.mjs",
-    "pack:mac": "node scripts/fetch-cloudflared.mjs arm64 && npm run prepare:mac-native -- arm64 && npm run build && electron-builder --mac dir --arm64 && node scripts/ensure-local-signature.mjs release/mac-arm64/CallPilot.app",
-    "dist:mac": "npm run pack:mac && electron-builder --mac dmg --arm64 --prepackaged release/mac-arm64/CallPilot.app",
-    "pack:mac:x64": "node scripts/fetch-cloudflared.mjs x64 && npm run prepare:mac-native -- x64 && npm run build && electron-builder --mac dir --x64 && node scripts/ensure-local-signature.mjs release/mac/CallPilot.app",
-    "dist:mac:x64": "npm run pack:mac:x64 && electron-builder --mac dmg --x64 --prepackaged release/mac/CallPilot.app",
+    "pack:mac": "node scripts/fetch-cloudflared.mjs arm64 && npm run prepare:mac-native -- arm64 && npm run build && electron-builder --mac dir --arm64 && node scripts/ensure-local-signature.mjs release/mac-arm64/DialDo.app",
+    "dist:mac": "npm run pack:mac && electron-builder --mac dmg --arm64 --prepackaged release/mac-arm64/DialDo.app",
+    "pack:mac:x64": "node scripts/fetch-cloudflared.mjs x64 && npm run prepare:mac-native -- x64 && npm run build && electron-builder --mac dir --x64 && node scripts/ensure-local-signature.mjs release/mac/DialDo.app",
+    "dist:mac:x64": "npm run pack:mac:x64 && electron-builder --mac dmg --x64 --prepackaged release/mac/DialDo.app",
     "dist:mac:all": "npm run dist:mac && npm run dist:mac:x64",
     "prepare:mac-native": "node scripts/prepare-mac-native-deps.mjs",
     "test": "NODE_OPTIONS=--experimental-sqlite vitest run",
@@ -59,9 +59,9 @@
     "vitest": "^3.2.4"
   },
   "build": {
-    "appId": "com.callpilot.mac",
-    "productName": "CallPilot",
-    "copyright": "Copyright © 2026 CallPilot",
+    "appId": "com.dialdo.mac",
+    "productName": "DialDo",
+    "copyright": "Copyright © 2026 DialDo",
     "asar": true,
     "asarUnpack": [
       "node_modules/pdf-parse/**/*",
@@ -91,21 +91,21 @@
       "entitlementsInherit": "build/entitlements.mac.plist",
       "notarize": true,
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "CallPilot uses the microphone only for the local voice simulator.",
-        "NSAppleEventsUsageDescription": "CallPilot controls approved applications to complete voice-authorized tasks.",
-        "NSAppBundlesUsageDescription": "CallPilot accesses an application bundle only when the user explicitly asks it to install or update that application.",
-        "NSScreenCaptureUsageDescription": "CallPilot captures the screen only for requested visual tasks and render-status checks."
+        "NSMicrophoneUsageDescription": "DialDo uses the microphone only for the local voice simulator.",
+        "NSAppleEventsUsageDescription": "DialDo controls approved applications to complete voice-authorized tasks.",
+        "NSAppBundlesUsageDescription": "DialDo accesses an application bundle only when the user explicitly asks it to install or update that application.",
+        "NSScreenCaptureUsageDescription": "DialDo captures the screen only for requested visual tasks and render-status checks."
       },
       "target": ["dmg", "zip"]
     },
     "dmg": {
-      "title": "CallPilot ${version}",
+      "title": "DialDo ${version}",
       "iconSize": 104,
       "contents": [
         { "x": 150, "y": 180, "type": "file" },
         { "x": 430, "y": 180, "type": "link", "path": "/Applications" }
       ]
     },
-    "artifactName": "CallPilot-${version}-${arch}.${ext}"
+    "artifactName": "DialDo-${version}-${arch}.${ext}"
   }
 }

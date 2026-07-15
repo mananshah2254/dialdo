@@ -50,7 +50,7 @@ export class DeviceRelay {
     this.stopped = true;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     if (this.heartbeat) clearInterval(this.heartbeat);
-    this.socket?.close(1000, "CallPilot stopping"); this.socket = undefined;
+    this.socket?.close(1000, "DialDo stopping"); this.socket = undefined;
     for (const value of this.sessions.values()) value.socket.close();
     this.sessions.clear();
   }

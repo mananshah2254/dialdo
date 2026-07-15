@@ -10,7 +10,7 @@ import { hasOpenAI, openAIEndpoint, openAIHeaders } from "./openai.js";
 export type TranscriptionHints = { previousText?: string; pinMode?: boolean; confirmationMode?: boolean };
 export type TranscriptionResult = { text: string; confidence?: number; rejectedReason?: string };
 
-const TRANSCRIPTION_VOCABULARY = "CallPilot, macOS, Chrome, Safari, YouTube, Downloads, Desktop, Documents, PDF, DOCX, XLSX, PowerPoint, Twilio, Google Drive, Gmail, Calendar, Slack, Spotify, Netflix, and filenames such as EAD.pdf";
+const TRANSCRIPTION_VOCABULARY = "DialDo, macOS, Chrome, Safari, YouTube, Downloads, Desktop, Documents, PDF, DOCX, XLSX, PowerPoint, Twilio, Google Drive, Gmail, Calendar, Slack, Spotify, Netflix, and filenames such as EAD.pdf";
 
 function normalizedText(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -32,7 +32,7 @@ export function cleanTranscription(text: string, prompt = "", confidence?: numbe
   if (/^(transform|transcribe|transcription|thanks? for watching|thank you for watching|subtitles?(?: by)?|music|silence|inaudible)$/i.test(normalized)) {
     return { text: "", confidence, rejectedReason: "known_hallucination" };
   }
-  if (/^(natural computer commands application names|vocabulary callpilot|a short authentication pin spoken)/i.test(normalized)) {
+  if (/^(natural computer commands application names|vocabulary dialdo|a short authentication pin spoken)/i.test(normalized)) {
     return { text: "", confidence, rejectedReason: "prompt_leakage" };
   }
   const words = normalized.split(" ").filter(Boolean);
@@ -120,7 +120,7 @@ export class SpeechService {
   }
 
   private async localTranscribe(wav: Buffer) {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "callpilot-stt-"));
+    const dir = await mkdtemp(path.join(os.tmpdir(), "dialdo-stt-"));
     const input = path.join(dir, "utterance.wav");
     try {
       await writeFile(input, wav, { mode: 0o600 });

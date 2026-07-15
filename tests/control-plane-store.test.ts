@@ -10,7 +10,7 @@ afterEach(async () => { if (directory) await rm(directory, { recursive: true, fo
 
 describe("managed control-plane store", () => {
   it("enrolls a device without storing or returning its raw credential", async () => {
-    directory = await mkdtemp(path.join(os.tmpdir(), "callpilot-control-plane-"));
+    directory = await mkdtemp(path.join(os.tmpdir(), "dialdo-control-plane-"));
     const store = new ControlPlaneStore(directory); await store.load();
     const id = randomUUID(); const token = randomBytes(32).toString("hex");
     const device = store.enroll(id, token, "Alice's Mac");
@@ -21,7 +21,7 @@ describe("managed control-plane store", () => {
   });
 
   it("keeps one idempotent phone route per device", async () => {
-    directory = await mkdtemp(path.join(os.tmpdir(), "callpilot-control-plane-number-"));
+    directory = await mkdtemp(path.join(os.tmpdir(), "dialdo-control-plane-number-"));
     const store = new ControlPlaneStore(directory); await store.load();
     const id = randomUUID(); const token = randomBytes(32).toString("hex"); store.enroll(id, token, "Bob's Mac");
     const routeToken = randomBytes(32).toString("hex");
@@ -34,7 +34,7 @@ describe("managed control-plane store", () => {
   });
 
   it("persists subscription state, webhook idempotency, and monthly usage", async () => {
-    directory = await mkdtemp(path.join(os.tmpdir(), "callpilot-control-plane-billing-"));
+    directory = await mkdtemp(path.join(os.tmpdir(), "dialdo-control-plane-billing-"));
     const store = new ControlPlaneStore(directory); await store.load();
     const id = randomUUID(); store.enroll(id, randomBytes(32).toString("hex"), "Paid Mac");
     store.upsertBillingAccount({ deviceId: id, customerId: "cus_test", subscriptionId: "sub_test", status: "active", currentPeriodEnd: "2026-09-16T05:00:00.000Z", cancelAtPeriodEnd: false });

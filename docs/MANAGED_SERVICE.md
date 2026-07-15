@@ -16,7 +16,7 @@ https://voice.gitpixelpush.com
   └─ relays Twilio media frames by call ID
           │ outbound WSS /v1/device-relay
           ▼
-paired CallPilot Mac
+paired DialDo Mac
   ├─ caller allowlist + scrypt PIN
   ├─ local planner/orchestrator
   ├─ local files, apps, browser and plugins
@@ -37,11 +37,11 @@ Do not run the same Cloudflare hostname as independent tunnels to several Macs. 
 
 ## Launch offer and subscription behavior
 
-- CallPilot Personal is free through **August 15, 2026** in America/Chicago. The server cutoff is `2026-08-16T05:00:00.000Z`; server time, not the Mac clock, controls access.
+- DialDo Personal is free through **August 15, 2026** in America/Chicago. The server cutoff is `2026-08-16T05:00:00.000Z`; server time, not the Mac clock, controls access.
 - No card is required during launch. A customer may optionally add a card early through Stripe Checkout; Stripe creates a subscription trial ending at the cutoff and does not charge before then.
 - Beginning August 16, a valid `active` or `trialing` Stripe subscription is required. `past_due` subscriptions receive a three-day grace period by default. Calls, number claims, AI proxying, artifacts, and SMS then fail closed, while the device relay and billing screen remain available for recovery.
 - The $4.99 plan defaults to 60 call minutes, 1,000 AI requests, and 50 SMS/MMS notifications per calendar month. These are cost-protection allowances, not unlimited usage. Change the `BILLING_MAX_*` variables only after reviewing real margins.
-- Checkout and the Customer Portal are Stripe-hosted; CallPilot never receives or stores full card details. Webhook signatures are verified and event IDs are recorded to prevent duplicate processing.
+- Checkout and the Customer Portal are Stripe-hosted; DialDo never receives or stores full card details. Webhook signatures are verified and event IDs are recorded to prevent duplicate processing.
 - Cancellation remains active through the paid period reported by Stripe. This build does not automatically release the dedicated Twilio number on cancellation; establish a clearly disclosed retention/release policy before public launch.
 
 The central API exposes only these product-specific operations:
@@ -62,7 +62,7 @@ The central API exposes only these product-specific operations:
 3. One click derives the caller's North American area code when available (otherwise using the service default), uses the local macOS account name and home folder, selects the managed gateway and low-cost model, enables SMS completion notifications and launch at login, enrolls the Mac, and claims a dedicated number. It reuses any safe unassigned owned number before purchasing and falls back to another available US number when the preferred area has no inventory.
 4. Number assignment is idempotent per device, so retries do not buy another number.
 5. The final screen opens Accessibility, App Management, Screen Recording, and optional Full Disk Access. Apple requires the person at the Mac to approve these; no legitimate installer can bypass that interaction.
-6. CallPilot restarts, opens its outbound relay, and becomes reachable at the assigned number while the Mac is awake, online, and logged in.
+6. DialDo restarts, opens its outbound relay, and becomes reachable at the assigned number while the Mac is awake, online, and logged in.
 
 ## Production boundaries
 
