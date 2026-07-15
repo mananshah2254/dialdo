@@ -197,6 +197,7 @@ export async function createApp(appConfig: AppConfig = config, desktopRuntime?: 
       downloads: await readable(path.join(process.env.HOME ?? "", "Downloads")),
       desktop: await readable(path.join(process.env.HOME ?? "", "Desktop")),
       automation: accessibility,
+      appManagement: null,
       screenRecording: null,
       nodeExecutable: process.execPath
     });
@@ -208,6 +209,7 @@ export async function createApp(appConfig: AppConfig = config, desktopRuntime?: 
         accessibility: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
         fullDisk: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles",
         automation: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation",
+        appManagement: "x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles",
         screenRecording: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
       };
       if (!urls[pane]) return res.status(400).json({ error: "Unknown permission pane." });

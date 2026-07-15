@@ -29,6 +29,17 @@ describe("productivity tools", () => {
     expect(read.ok).toBe(true); expect(JSON.stringify(read.data)).toContain("forecast notes");
   });
 
+  it("downloads the official Discord installer once and keeps it in Downloads", async () => {
+    const { root, context, tools } = await fixture();
+    const payload = new Uint8Array(1_000_001); payload.set([68, 77, 71]);
+    const fetchMock = vi.fn(async () => new Response(payload, { status: 200, headers: { "content-type": "application/x-apple-diskimage", "content-length": String(payload.byteLength) } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await tools.get("download_application_installer")!.execute({ application: "Discord" }, context);
+    expect(result.ok).toBe(true); expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await readFile(path.join(root, "Downloads", "Discord.dmg"))).toHaveLength(payload.byteLength);
+    expect((result.data as { taskComplete?: boolean }).taskComplete).toBe(true);
+  });
+
   it("appends without replacing existing content", async () => {
     const { root, context, tools } = await fixture(); const file = path.join(root, "ideas.md"); await writeFile(file, "# Ideas\n");
     const result = await tools.get("append_text_file")!.execute({ path: "ideas.md", content: "Voice controlled computer agent", bullet: true }, context);

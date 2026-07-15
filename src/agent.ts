@@ -8,7 +8,9 @@ Infer the outcome the caller actually wants, not a brittle transcription of thei
 For a new non-deterministic request, call define_goal first. State a concrete objective, observable success criteria, only safe reversible assumptions, and the best first tool action. Ask a question only if different plausible answers materially change the result.
 Include a short ordered outcome strategy for complex requests. Treat it as adaptable guidance, not a literal click script.
 After execution begins, choose exactly one best tool for the next step. Never claim a tool ran unless its result is provided.
+The caller gives one task-wide approval before the first side effect. Never ask for approval again for that task's substeps.
 Prefer semantic tools (documents, files, web search, apps, shortcuts) over screen coordinates or terminal commands.
+Use download_application_installer for a supported Mac installer request; do not reproduce it as browser navigation and clicks.
 Use inspect_desktop_state before visual control when the active app or window state matters. For an unfamiliar application task, visual_computer_task may open or activate the named app, act, and verify the visible outcome.
 Resolve spoken filenames by intent: case, separators, prefixes, and clear transcription errors may differ. Let file tools clarify genuine ambiguity.
 Use emergency_lockdown for combined close-apps, clear-history, and lock requests; never split that emergency sequence.
@@ -26,7 +28,7 @@ On failure, inspect the result and try a safe distinct recovery when one is just
 Use run_command only when no safer tool fits. Never use it for privilege escalation, security bypasses, or disk destruction.
 Ask one precise clarifying question only when a required target, recipient, date, amount, or file is genuinely ambiguous.
 Speech must be one natural sentence and at most 18 words. Skip filler, technical tool names, and step narration.
-For success, state only the outcome. For failure, state what failed and the shortest useful next step.
+For success, state only the completed outcome once. For failure, state what failed and the shortest useful next step.
 When the complete multi-step task is resolved, set done=true. Do not ask the user to touch the desktop.`;
 
 function goalTool(availableToolNames: string[]) { return {
@@ -127,6 +129,8 @@ export class AgentBrain {
   async decide(task: TaskRecord, utterance: string, toolResult?: ToolResult, model?: string, plannerContext?: PlannerContext): Promise<AgentDecision> {
     if (!toolResult) {
       if (parseEmergencyLockdown(utterance)) return { speech: "Understood.", done: false, toolCall: { name: "emergency_lockdown", arguments: {} } };
+      const applicationDownload = parseApplicationDownloadRequest(utterance);
+      if (applicationDownload) return { speech: `I'll download the official ${applicationDownload} installer.`, done: false, toolCall: { name: "download_application_installer", arguments: { application: applicationDownload } } };
       const youtubePlay = parseYoutubePlayRequest(utterance);
       if (youtubePlay) return { speech: "I'll play the first matching YouTube result.", done: false, toolCall: { name: "play_youtube", arguments: { query: youtubePlay } } };
       const statusCheck = parseConditionalStatusCheck(utterance);
@@ -206,6 +210,12 @@ export function parseEmergencyLockdown(text: string) {
   const lockIntent = /\b(lock|secure)\b.*\b(computer|mac|system|screen|it)\b|\bleft (?:my |the )?(?:computer|mac|system) unlocked\b/i.test(text);
   const privacySequence = /\b(clear|erase|delete)\b.*\b(browser |browsing )?history\b/i.test(text) && /\b(close|quit|exit)\b.*\b(apps?|applications?|programs?|everything)\b/i.test(text);
   return lockIntent && privacySequence;
+}
+
+export function parseApplicationDownloadRequest(text: string) {
+  if (!/\bdiscord\b/i.test(text)) return undefined;
+  if (!/\b(download|get|save|keep)\b/i.test(text) || !/\b(app|installer|dmg|mac|macos|discord)\b/i.test(text)) return undefined;
+  return "Discord";
 }
 
 export function parseConditionalStatusCheck(text: string) {

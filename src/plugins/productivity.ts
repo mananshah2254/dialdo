@@ -1,7 +1,10 @@
 import { spawn } from "node:child_process";
+import { createWriteStream } from "node:fs";
 import { appendFile, copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { Document, HeadingLevel, Packer, Paragraph, TextRun } from "docx";
 import { PDFParse } from "pdf-parse";
 import { chromium } from "playwright-core";
@@ -195,6 +198,29 @@ function desktopFolder(context: ToolContext) {
   return desktop;
 }
 
+function downloadsFolder(context: ToolContext) {
+  const downloads = path.join(os.homedir(), "Downloads");
+  if (within(downloads, context.workspaceRoot)) return downloads;
+  return path.join(context.workspaceRoot, "Downloads");
+}
+
+async function downloadToFile(response: Response, destination: string, maxBytes: number) {
+  if (!response.body) throw new Error("The download returned no file data.");
+  let bytes = 0;
+  const limiter = new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      bytes += chunk.length;
+      callback(bytes > maxBytes ? new Error("The installer exceeded the one-gigabyte safety limit.") : undefined, chunk);
+    }
+  });
+  await pipeline(
+    Readable.fromWeb(response.body as unknown as import("node:stream/web").ReadableStream),
+    limiter,
+    createWriteStream(destination, { flags: "wx", mode: 0o600 })
+  );
+  return bytes;
+}
+
 type ResearchTable = { title: string; columns: string[]; rows: Array<Array<string | number | null>>; sources: Array<{ title: string; url: string }> };
 
 async function researchTable(config: AppConfig, request: string, maxRows: number, model?: string) {
@@ -311,6 +337,32 @@ async function firstYouTubeVideo(config: AppConfig, query: string) {
 }
 
 export function registerProductivityTools(registry: ToolRegistry, config: AppConfig) {
+  registry.register({
+    name: "download_application_installer", description: "Download a supported application's official macOS installer directly to Downloads without opening tabs or installing it. Currently supports Discord.", risk: "external",
+    inputSchema: { type: "object", properties: { application: { type: "string", enum: ["Discord"] } }, required: ["application"], additionalProperties: false },
+    async execute(input, context) {
+      const application = String(input.application ?? "").trim().toLowerCase();
+      if (application !== "discord") return { ok: false, summary: "That application is not in the verified installer catalog." };
+      const folder = downloadsFolder(context); await mkdir(folder, { recursive: true });
+      const destination = await uniqueOutputPath(path.join(folder, "Discord.dmg"));
+      const temporary = path.join(folder, `.callpilot-discord-${Date.now()}-${process.pid}.download`);
+      try {
+        const response = await fetch("https://discord.com/api/download?platform=osx", { redirect: "follow", signal: AbortSignal.timeout(180_000) });
+        if (!response.ok) throw new Error(`Discord's official download returned ${response.status}.`);
+        if ((response.headers.get("content-type") ?? "").toLowerCase().includes("text/html")) throw new Error("Discord returned a web page instead of the Mac installer.");
+        const declaredSize = Number(response.headers.get("content-length") ?? 0);
+        if (declaredSize > 1_000_000_000) throw new Error("The installer exceeded the one-gigabyte safety limit.");
+        const bytes = await downloadToFile(response, temporary, 1_000_000_000);
+        if (bytes < 1_000_000) throw new Error("The downloaded installer was unexpectedly small and was not kept.");
+        await rename(temporary, destination);
+        return { ok: true, summary: `Discord for Mac was downloaded to Downloads as ${path.basename(destination)}.`, data: { path: destination, bytes, taskComplete: true } };
+      } catch (error) {
+        await rm(temporary, { force: true });
+        return { ok: false, summary: `Discord could not be downloaded: ${(error as Error).message}` };
+      }
+    }
+  });
+
   registry.register({
     name: "find_files", description: "Find files or folders recursively by part of their name inside the user's workspace.", risk: "read",
     inputSchema: { type: "object", properties: { query: { type: "string" }, path: { type: "string", default: "." }, type: { type: "string", enum: ["file", "folder", "any"] } }, required: ["query"], additionalProperties: false },

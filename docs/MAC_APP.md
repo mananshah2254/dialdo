@@ -12,6 +12,7 @@ CallPilot has separate installers for Apple Silicon and Intel Macs running macOS
    - When upgrading an earlier unsigned development build to an ad-hoc or Developer ID signed build, macOS may ask once whether the newly signed CallPilot may access its existing Keychain item. Confirm this prompt yourself; the app cannot safely approve it for you. A clean installation does not have an older item to migrate.
 4. In **System Settings → Privacy & Security**, grant CallPilot only the permissions needed for the enabled tools:
    - Accessibility for keyboard, mouse, app, brightness, and volume control.
+   - App Management so CallPilot can open and manage supported applications during an approved task.
    - Automation when macOS asks to control Finder, browsers, Mail, or other apps.
    - Screen Recording for screenshot-guided tasks and render checks.
    - Full Disk Access only when the selected workflow must reach protected folders. Prefer a normal workspace without it.
@@ -80,7 +81,7 @@ An ad-hoc or unsigned development build is appropriate only for local testing. I
 
 ## Operational boundaries
 
-- Phone audio and transcripts may contain mistakes. Require explicit confirmation for email, edits, deletion, purchases, security changes, and power actions.
+- Phone audio and transcripts may contain mistakes. CallPilot requests one explicit confirmation of the overall task before its first side effect, then runs the approved substeps without repeated prompts. Keep high-impact requests precise because that one approval covers the described chain.
 - Call recording and transcription laws vary by jurisdiction. Configure disclosure and consent for every location in which calls may originate or be received.
 - Browser and UI automation can fail after layout changes, sign-outs, unexpected modal windows, CAPTCHAs, permission prompts, or network errors. CallPilot inspects app state first, bounds repeated actions, and independently checks visible completion, but it still stops instead of guessing at credentials, payments, and ambiguous destructive actions.
 - iMessage has no general-purpose supported server API. Use SMS or email for dependable completion notifications; AppleScript-based Messages automation is local, permission-dependent, and unsuitable as the only channel.

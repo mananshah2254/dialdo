@@ -44,7 +44,7 @@ describe("Orchestrator edge cases", () => {
     const brain = { decide: async () => ({ speech: "", done: false, toolCall: { name: "danger", arguments: {} } }) } as unknown as AgentBrain;
     const orchestrator = new Orchestrator(appConfig, store, tools, new SecurityPolicy(appConfig), brain, notifier);
     const task = await orchestrator.start("CALL", "+13125550101");
-    expect(await orchestrator.handle(task, "do the thing")).toContain("confirm or cancel");
+    expect(await orchestrator.handle(task, "do the thing")).toContain("Confirm once");
     expect(await orchestrator.handle(task, "yes, but don't do it")).toBe("Cancelled. Nothing changed.");
     expect(executions).toBe(0); store.close();
   });
@@ -71,7 +71,7 @@ describe("Orchestrator edge cases", () => {
     const brain = { decide: async (): Promise<AgentDecision> => sequence[decisions++]! } as unknown as AgentBrain;
     const orchestrator = new Orchestrator(appConfig, store, tools, new SecurityPolicy(appConfig), brain, notifier);
     const task = await orchestrator.start("CALL", "+13125550101");
-    expect(await orchestrator.handle(task, "run two different steps")).toBe("Both distinct steps finished.");
+    expect(await orchestrator.handle(task, "run two different steps")).toBe("Done. Both distinct steps finished.");
     expect(executions).toBe(2); expect(decisions).toBe(4); store.close();
   });
 
@@ -86,11 +86,11 @@ describe("Orchestrator edge cases", () => {
     const brain = { decide: async (): Promise<AgentDecision> => sequence[decisions++]! } as unknown as AgentBrain;
     const orchestrator = new Orchestrator(appConfig, store, tools, new SecurityPolicy(appConfig), brain, notifier);
     const task = await orchestrator.start("CALL", "+13125550101");
-    expect(await orchestrator.handle(task, "prepare and deliver it")).toBe("The result was prepared and delivered.");
+    expect(await orchestrator.handle(task, "prepare and deliver it")).toBe("Done. The result was prepared and delivered.");
     expect(executed).toEqual(["prepare", "deliver"]); expect(task.status).toBe("completed"); store.close();
   });
 
-  it("requires a fresh confirmation for each dangerous action in a chain", async () => {
+  it("uses one initial confirmation for every dangerous action in the approved task", async () => {
     const { appConfig, store, tools, notifier } = await setup(); const executed: string[] = []; let decisions = 0;
     for (const name of ["danger_one", "danger_two"]) tools.register({ name, description: "test", risk: "dangerous", inputSchema: { type: "object", properties: {}, additionalProperties: false }, execute: async () => { executed.push(name); return { ok: true, summary: `${name} complete` }; } });
     const sequence: AgentDecision[] = [
@@ -101,10 +101,8 @@ describe("Orchestrator edge cases", () => {
     const brain = { decide: async (): Promise<AgentDecision> => sequence[decisions++]! } as unknown as AgentBrain;
     const orchestrator = new Orchestrator(appConfig, store, tools, new SecurityPolicy(appConfig), brain, notifier);
     const task = await orchestrator.start("CALL", "+13125550101");
-    expect(await orchestrator.handle(task, "run both")).toContain("confirm or cancel");
-    expect(await orchestrator.handle(task, "confirm")).toContain("confirm or cancel");
-    expect(executed).toEqual(["danger_one"]);
-    expect(await orchestrator.handle(task, "confirm")).toBe("Both finished.");
+    expect(await orchestrator.handle(task, "run both")).toContain("Confirm once");
+    expect(await orchestrator.handle(task, "confirm")).toBe("Done. Both finished.");
     expect(executed).toEqual(["danger_one", "danger_two"]); store.close();
   });
 
@@ -114,7 +112,7 @@ describe("Orchestrator edge cases", () => {
     const brain = { decide: async (): Promise<AgentDecision> => { decisions += 1; return { speech: "got it", done: false, toolCall: { name: "terminal", arguments: {} } }; } } as unknown as AgentBrain;
     const orchestrator = new Orchestrator(appConfig, store, tools, new SecurityPolicy(appConfig), brain, notifier);
     const task = await orchestrator.start("CALL", "+13125550101");
-    expect(await orchestrator.handle(task, "open three files")).toBe("Opened three files.");
+    expect(await orchestrator.handle(task, "open three files")).toBe("Done. Opened three files.");
     expect(decisions).toBe(1); expect(task.status).toBe("completed"); store.close();
   });
 
@@ -149,15 +147,15 @@ describe("Orchestrator edge cases", () => {
     const brain = { decide: async (): Promise<AgentDecision> => ({ speech: "starting", done: false, toolCall: { name: "slow", arguments: {} } }) } as unknown as AgentBrain;
     const orchestrator = new Orchestrator(appConfig, store, tools, new SecurityPolicy(appConfig), brain, notifier);
     const firstTask = await orchestrator.start("CALL-1", "+13125550101");
-    expect(await orchestrator.handle(firstTask, "start the first task")).toContain("confirm or cancel");
+    expect(await orchestrator.handle(firstTask, "start the first task")).toContain("Confirm once");
     const first = orchestrator.handle(firstTask, "confirm");
     await started;
     const secondTask = await orchestrator.start("CALL-2", "+13125550102");
-    expect(await orchestrator.handle(secondTask, "start the second task")).toContain("confirm or cancel");
+    expect(await orchestrator.handle(secondTask, "start the second task")).toContain("Confirm once");
     expect(await orchestrator.handle(secondTask, "confirm")).toContain("currently controlling this Mac");
     expect(secondTask.status).toBe("failed");
     releaseTool();
-    expect(await first).toBe("Finished safely.");
+    expect(await first).toBe("Done. Finished safely.");
     expect(firstTask.status).toBe("completed"); store.close();
   });
 });

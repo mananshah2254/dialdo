@@ -101,6 +101,7 @@ function render() {
     ["Downloads", state.permissions?.downloads, "Read & write"],
     ["Desktop", state.permissions?.desktop, "Read & write"],
     ["Automation", state.permissions?.automation, "App scripting gate"],
+    ["App management", state.permissions?.appManagement, "Open & manage apps"],
     ["Screen recording", state.permissions?.screenRecording, "Visual fallback" ]
   ];
   $("#permissionGrid").innerHTML = permissions.map(([name, ok, detail]) => `<div class="permission-item ${ok ? "ok" : ""}"><i></i><div><b>${escapeHtml(name)}</b><small>${ok ? "Ready" : ok === null ? "Approve in Settings" : "Permission needed"} · ${escapeHtml(detail)}</small></div></div>`).join("");
@@ -388,6 +389,8 @@ function renderOnboardingPermissionState() {
   const homeFolders = state.permissions?.downloads && state.permissions?.desktop;
   $("#setupPermissionAccessibility").textContent = accessibility ? "Ready" : "Required";
   $("#setupPermissionAccessibility").className = accessibility ? "ready" : "needed";
+  $("#setupPermissionAppManagement").textContent = state.permissions?.appManagement ? "Ready" : "Required";
+  $("#setupPermissionAppManagement").className = state.permissions?.appManagement ? "ready" : "needed";
   $("#setupPermissionFiles").textContent = homeFolders ? "Home folders ready" : "Review";
   $("#setupPermissionFiles").className = homeFolders ? "ready" : "needed";
   $("#setupPermissionScreen").textContent = state.permissions?.screenRecording ? "Ready" : "Recommended";

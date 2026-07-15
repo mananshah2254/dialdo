@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { wantsFirstYoutubeResult } from "../src/agent.js";
-import { conciseSpeech, parseBulkOpenRequest, parseConditionalStatusCheck, parseEmergencyLockdown, parseGoalAdvance, parseGoalDefinition, parsePdfSummaryRequest, parseWorkflowRequest, parseYoutubePlayRequest } from "../src/agent.js";
+import { conciseSpeech, parseApplicationDownloadRequest, parseBulkOpenRequest, parseConditionalStatusCheck, parseEmergencyLockdown, parseGoalAdvance, parseGoalDefinition, parsePdfSummaryRequest, parseWorkflowRequest, parseYoutubePlayRequest } from "../src/agent.js";
 import { actionFingerprint, describeAction } from "../src/orchestrator.js";
 import { responseText } from "../src/openai.js";
 import { ToolRegistry } from "../src/plugins/registry.js";
@@ -11,6 +11,11 @@ describe("planner loop safety", () => {
     expect(wantsFirstYoutubeResult("Go to YouTube, search for football streams, and play the first stream")).toBe(true);
     expect(parseYoutubePlayRequest("Go to YouTube, search for football streams, and play the first stream")).toBe("football streams");
     expect(wantsFirstYoutubeResult("Search YouTube for football streams")).toBe(false);
+  });
+  it("routes an official Discord download without fragile browser clicks", () => {
+    expect(parseApplicationDownloadRequest("Open Chrome, go to Discord, download Discord for Mac, and just keep it")).toBe("Discord");
+    expect(parseApplicationDownloadRequest("Open Discord")).toBeUndefined();
+    expect(describeAction("download_application_installer", { application: "Discord" })).toContain("official Discord Mac installer");
   });
   it("treats reworded YouTube searches as the same action", () => {
     const first = actionFingerprint({ name: "web_search", input: { service: "youtube", query: "YouTube football streams live" } });

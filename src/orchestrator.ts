@@ -37,6 +37,7 @@ export function describeAction(name: string, input: Record<string, unknown>) {
   if (name === "play_youtube") return `play the first YouTube result for “${shortValue(input.query)}”`;
   if (name === "web_search") return `open one ${shortValue(input.service, "web")} search for “${shortValue(input.query)}”`;
   if (name === "open_application") return `open ${shortValue(input.name, "the application")}`;
+  if (name === "download_application_installer") return `download the official ${shortValue(input.application, "application")} Mac installer to Downloads`;
   if (name === "open_files") return `open ${shortValue(input.count, "the requested")} ${shortValue(input.extension, "matching").toUpperCase()} files from ${path.basename(shortValue(input.folder, "the folder"))}`;
   if (name === "open_web_page") { try { return `open ${new URL(String(input.url)).hostname}`; } catch { return "open that web page"; } }
   if (name === "open_item") return `open ${path.basename(shortValue(input.target))}`;
@@ -62,8 +63,14 @@ export function describeAction(name: string, input: Record<string, unknown>) {
   return `run ${name.replaceAll("_", " ")}`;
 }
 
-function confirmationPrompt(name: string, input: Record<string, unknown>) {
-  return conciseSpeech(`Should I ${describeAction(name, input)}? Say confirm or cancel.`);
+function taskConfirmationPrompt(task: TaskRecord, plan: GoalPlan | undefined, name: string, input: Record<string, unknown>) {
+  const objective = (plan?.objective || fallbackGoal(task).objective || describeAction(name, input)).trim();
+  return conciseSpeech(`Confirm once and I'll complete this task: ${objective}. Or say cancel.`, 28);
+}
+
+function completionSpeech(speech: string) {
+  const concise = conciseSpeech(speech);
+  return /^done\b/i.test(concise) ? concise : conciseSpeech(`Done. ${concise}`);
 }
 
 function isNoSpeech(text: string) { return !text.trim() || /^\[?(noise|silence|inaudible|music)\]?\.?$/i.test(text.trim()); }
@@ -108,6 +115,7 @@ function mergeCriterionProgress(goal: GoalPlan, previous: CriterionProgress[], n
 
 export class Orchestrator {
   private activeToolOwners = new Map<string, string>();
+  private authorizedTasks = new Map<string, { objective: string; createdAt: number }>();
   private pending = new Map<string, {
     name: string;
     arguments: Record<string, unknown>;
@@ -175,16 +183,20 @@ export class Orchestrator {
       }
       if (this.policy.denialMatches(utterance)) {
         this.pending.delete(task.id);
+        this.authorizedTasks.delete(task.id);
         task.status = "denied";
-        this.store.audit(task.id, "tool_cancelled", pending);
+        this.store.audit(task.id, "task_cancelled", { objective: pending.plan?.objective ?? fallbackGoal(task).objective });
         return this.speak(task, "Cancelled. Nothing changed.");
       }
       if (this.policy.confirmationMatches(utterance)) {
         this.pending.delete(task.id);
+        const objective = pending.plan?.objective ?? fallbackGoal(task).objective;
+        this.authorizedTasks.set(task.id, { objective, createdAt: Date.now() });
+        this.store.audit(task.id, "task_authorized", { objective, firstTool: pending.name });
         if (onProgress) await onProgress("Working on it.");
         return this.execute(task, pending.name, pending.arguments, user, pending.step, pending.history, pending.plan, pending.failureCount, pending.criterionProgress);
       }
-      if (!this.policy.supersedesPending(utterance)) return this.speak(task, confirmationPrompt(pending.name, pending.arguments));
+      if (!this.policy.supersedesPending(utterance)) return this.speak(task, taskConfirmationPrompt(task, pending.plan, pending.name, pending.arguments));
       this.pending.delete(task.id); task.status = "listening";
       this.store.audit(task.id, "tool_superseded", { name: pending.name });
     }
@@ -218,7 +230,8 @@ export class Orchestrator {
       if (!decision.toolCall) {
         if (decision.done) task.status = "completed";
         await this.store.put(task);
-        return this.speak(task, decision.speech);
+        if (decision.done) this.authorizedTasks.delete(task.id);
+        return this.speak(task, decision.done ? completionSpeech(decision.speech) : decision.speech);
       }
       const tool = this.tools.get(decision.toolCall.name);
       if (!tool) return this.finish(task, "failed", `The requested tool ${decision.toolCall.name} is not installed.`);
@@ -226,11 +239,11 @@ export class Orchestrator {
       task.tool = tool.name;
       task.input = decision.toolCall.arguments;
       this.store.audit(task.id, "tool_proposed", { name: tool.name, input: decision.toolCall.arguments, risk: tool.risk });
-      if (this.policy.requiresConfirmation(tool.risk)) {
+      if (this.policy.requiresConfirmation(tool.risk) && !this.authorizedTasks.has(task.id)) {
         this.pending.set(task.id, { ...decision.toolCall, step: 0, history: [], plan: decision.goalPlan, failureCount: 0, criterionProgress: [], createdAt: Date.now() });
         task.status = "awaiting_confirmation";
         await this.store.put(task);
-        return this.speak(task, confirmationPrompt(tool.name, decision.toolCall.arguments));
+        return this.speak(task, taskConfirmationPrompt(task, decision.goalPlan, tool.name, decision.toolCall.arguments));
       }
       await this.speak(task, decision.speech);
       return this.execute(task, tool.name, decision.toolCall.arguments, user, 0, [], decision.goalPlan, 0, []);
@@ -305,8 +318,9 @@ export class Orchestrator {
     }, resultData.usageModel ?? model);
     if (result.ok && (resultData as { taskComplete?: boolean } | undefined)?.taskComplete && !plan) {
       task.status = "completed"; await this.store.put(task);
+      this.authorizedTasks.delete(task.id);
       void this.notifier.send(task, user).catch((error) => { task.error = `Notification failed: ${(error as Error).message}`; void this.store.put(task); });
-      return this.speak(task, result.summary);
+      return this.speak(task, completionSpeech(result.summary));
     }
     if (currentFailures >= MAX_FAILURES) {
       return this.finish(task, "failed", `I couldn't complete that after ${MAX_FAILURES} different attempts. ${result.summary}`);
@@ -334,7 +348,8 @@ export class Orchestrator {
       this.store.audit(task.id, "replanning_failed", { message: (error as Error).message.slice(0, 500) });
       task.status = result.ok ? "completed" : "failed";
       await this.store.put(task);
-      return this.speak(task, result.ok ? result.summary : `I couldn't finish that. ${result.summary}`);
+      this.authorizedTasks.delete(task.id);
+      return this.speak(task, result.ok ? completionSpeech(result.summary) : `I couldn't finish that. ${result.summary}`);
     }
     let repeatReplans = 0;
     while (decision.toolCall) {
@@ -376,14 +391,14 @@ export class Orchestrator {
       task.title = `${nextTool.name.replaceAll("_", " ")}: ${Object.values(decision.toolCall.arguments)[0] ?? ""}`.slice(0, 100);
       task.tool = nextTool.name; task.input = decision.toolCall.arguments;
       this.store.audit(task.id, "tool_proposed", { name: nextTool.name, input: decision.toolCall.arguments, risk: nextTool.risk, step: step + 1 });
-      if (this.policy.requiresConfirmation(nextTool.risk)) {
+      if (this.policy.requiresConfirmation(nextTool.risk) && !this.authorizedTasks.has(task.id)) {
         this.pending.set(task.id, {
           ...decision.toolCall, step: step + 1, history: currentHistory, plan: activePlan,
           failureCount: currentFailures, criterionProgress: currentCriterionProgress, createdAt: Date.now()
         });
         task.status = "awaiting_confirmation";
         await this.store.put(task);
-        return this.speak(task, confirmationPrompt(nextTool.name, decision.toolCall.arguments));
+        return this.speak(task, taskConfirmationPrompt(task, activePlan, nextTool.name, decision.toolCall.arguments));
       }
       await this.store.put(task);
       return this.execute(task, nextTool.name, decision.toolCall.arguments, user, step + 1, currentHistory, activePlan, currentFailures, currentCriterionProgress);
@@ -393,18 +408,21 @@ export class Orchestrator {
     const goalComplete = assessed ? currentCriterionProgress.every((item) => item.status === "met") : result.ok;
     task.status = goalComplete ? "completed" : "failed";
     await this.store.put(task);
+    this.authorizedTasks.delete(task.id);
     void this.notifier.send(task, user).catch((error) => { task.error = `Notification failed: ${(error as Error).message}`; void this.store.put(task); });
     const finalSpeech = goalComplete
       ? (decision.speech || result.summary)
       : /\b(couldn['’]?t|failed|unable|error|blocked|not)\b/i.test(decision.speech) ? decision.speech : `I couldn't finish that. ${result.summary}`;
-    return this.speak(task, finalSpeech);
+    return this.speak(task, goalComplete ? completionSpeech(finalSpeech) : finalSpeech);
   }
 
   private async finish(task: TaskRecord, status: TaskRecord["status"], speech: string) {
+    this.pending.delete(task.id);
+    this.authorizedTasks.delete(task.id);
     task.status = status;
     task.error = status === "failed" ? speech : undefined;
     await this.store.put(task);
-    return this.speak(task, speech);
+    return this.speak(task, status === "completed" ? completionSpeech(speech) : speech);
   }
 
   private async speak(task: TaskRecord, speech: string) {

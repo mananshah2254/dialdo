@@ -46,14 +46,14 @@ Personal Twilio number ─ signed webhook ─► /twilio/voice
          └───────────────┴───────────────┼──────────────┴────────────────┘
                                          │
                     strategy + goal criteria + evidence ledger
-             (fresh risk gate, recovery model, twelve-action limit)
+        (one task approval, recovery model, twelve-action limit)
                                  ▼
                       SQLite audit + notification
 ```
 
 The self-hosted public tunnel exposes phone webhooks, WebSockets, and unguessable one-hour image artifacts used only for requested MMS screenshots. The dashboard and simulator remain loopback-only. Managed mode replaces the per-Mac tunnel with an authenticated outbound device relay; it never exposes a remote shell and does not pretend an offline device is reachable.
 
-The plugin boundary is `ToolDefinition`: JSON schema, description, risk classification, and an async executor. The orchestrator owns confirmation and audit policy, so tools cannot opt themselves out of those checks.
+The plugin boundary is `ToolDefinition`: JSON schema, description, risk classification, and an async executor. The orchestrator owns confirmation and audit policy, so tools cannot opt themselves out of those checks. The first side effect pauses for one spoken approval of the full task objective; later side effects in that same bounded plan inherit the approval, and completion produces one short outcome confirmation.
 
 For a new free-form request, the planner is forced to define an objective, an adaptable ordered strategy, observable success criteria, safe assumptions, and one first action. After each result it must use the structured `advance_goal` contract to assess every criterion from evidence, then either finish or choose exactly one next action. The orchestrator preserves those assessments across the chain and refuses to treat a successful click or tool invocation as proof that the overall outcome is complete.
 

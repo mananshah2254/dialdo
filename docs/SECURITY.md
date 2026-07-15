@@ -6,7 +6,7 @@ This software can operate a real computer. Treat the public phone number, tunnel
 
 - Twilio HTTP and WebSocket signature validation in production.
 - Caller E.164 allowlist plus a spoken PIN. The PIN is redacted from transcripts.
-- Read tools run directly; every external or dangerous action requires its own explicit spoken confirmation, which expires after two minutes. Planner chains and owner-authored semantic workflows are independently capped at twelve actions.
+- Read tools run directly. Before the first external or dangerous action, CallPilot asks for one explicit spoken confirmation of the complete task objective; that approval expires after two minutes and covers only that task's remaining planned steps. Planner chains and owner-authored semantic workflows are independently capped at twelve actions.
 - Only one side-effecting workflow can hold the local Mac control lease at a time. A second confirmed call fails clearly instead of interleaving app control, file writes, messages, or power actions.
 - Complex workflows carry explicit completion criteria. After every action, the planner records `met`, `unmet`, or `blocked` with evidence; a successful tool call alone is not considered proof of the whole outcome.
 - Ambiguous or conflicting approval language is not accepted. “Yes, but don’t,” “not now,” “wait,” and equivalent phrases cancel the pending action. Three failed PIN attempts lock that call session.
@@ -30,10 +30,11 @@ In managed mode, Twilio and OpenAI credentials belong only in the central deploy
 ## Material residual risks
 
 - Caller ID can be spoofed. The PIN reduces but does not eliminate impersonation; anyone who hears it can replay it.
-- Speech transcription can turn “do not send” into “send.” Side-effect confirmation helps, but names, dates, amounts, email addresses, and destructive actions should be repeated back verbatim.
+- Speech transcription can turn “do not send” into “send.” The initial task-wide confirmation reduces interruptions but gives every described substep authority at once, so names, dates, amounts, recipients, and destructive outcomes must be stated clearly in that initial confirmation.
 - Adaptive VAD, contextual prompting, confidence metadata, and hallucination filtering reduce false commands but cannot recover information lost in 8 kHz telephone audio. Quiet speech, speakerphone echo, poor cellular service, accents, and uncommon names can still require repetition.
 - Prompt injection can arrive through web pages, files, email, or calendar content. Tool output is untrusted data; never let content override tool policy.
 - macOS Accessibility permission is extremely powerful. A compromised process with it can type, click, or read UI content.
+- macOS App Management and Automation permissions let CallPilot affect other applications. Approve them only for the installed CallPilot app and review them after every major macOS or app update.
 - Screen Recording exposes whatever is visible on the desktop to the configured visual model when the fallback tool runs. Keep sensitive windows closed and disable this permission if visual control is unnecessary.
 - Read-only desktop inspection can send frontmost-app and window-title metadata to the reasoning model as tool results. Window titles can contain sensitive names even when no screenshot is taken.
 - Visual completion is checked by a second model pass and repeated clicks/types are bounded, but this reduces rather than eliminates false success, false failure, and wrong-target actions.
