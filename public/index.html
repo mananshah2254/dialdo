@@ -18,7 +18,7 @@
       <button class="nav" data-view="calls"><span>◌</span> Call history</button>
       <button class="nav" data-view="users"><span>♙</span> Users & numbers</button>
       <button class="nav" data-view="costs"><span>◒</span> Usage & costs</button>
-      <button class="nav" data-view="tools"><span>◇</span> Tools & plugins</button>
+      <button class="nav" data-view="tools"><span>◇</span> Capabilities</button>
       <button class="nav" data-view="setup"><span>⚙</span> Setup</button>
     </nav>
     <div class="security"><span class="shield">✓</span><div><b>Private by design</b><small>Execution stays on this Mac</small></div></div>
@@ -96,39 +96,36 @@
     </section>
 
     <section id="tools" class="view">
-      <div class="section-page"><p class="eyebrow">EXTENSIBLE BY DESIGN</p><h2>Tools & plugins</h2><p>Read-only tools run immediately. A task that changes applications or external services requires one initial voice confirmation covering its remaining steps.</p></div>
+      <div class="section-page"><p class="eyebrow">WHAT CALLPILOT CAN DO</p><h2>Capabilities</h2><p>These abilities are already installed. Just describe the result you want during a call—CallPilot chooses the right ones automatically.</p></div>
+      <article class="card capability-summary"><div><span class="capability-orb">✦</span><div><small>READY TO USE</small><h3><span id="installedToolCount">0</span> capabilities installed</h3><p>You never need to choose a tool while speaking.</p></div></div><div class="safety-key"><span><i class="auto"></i> Runs automatically</span><span><i class="confirm"></i> One confirmation</span></div></article>
+      <div class="tool-controls"><label><span>⌕</span><input id="toolSearch" type="search" placeholder="What do you want CallPilot to do?" autocomplete="off" /></label><div id="toolFilters"><button class="active" data-tool-filter="popular">Popular</button><button data-tool-filter="files">Files</button><button data-tool-filter="apps">Apps</button><button data-tool-filter="web">Web</button><button data-tool-filter="communication">Communication</button><button data-tool-filter="automation">Automation</button></div></div>
       <div id="toolGrid" class="tool-grid"></div>
+      <div id="toolEmpty" class="card tool-empty" hidden>No capabilities match that search.</div>
     </section>
 
     <section id="setup" class="view">
-      <div class="section-page"><p class="eyebrow">GO LIVE</p><h2>Connection setup</h2><p>Three services connect the phone edge to the private agent on this computer.</p></div>
-      <article id="desktopSetupCard" class="card desktop-setup-card" hidden><div><span class="live"><i></i> MAC APP</span><h3>Guided configuration</h3><p>Update providers, tunnel, startup behavior, permissions, and the owner profile without Terminal or an <code>.env</code> file.</p></div><button id="openOnboarding" class="primary">Open setup assistant</button></article>
+      <div class="section-page"><p class="eyebrow">YOUR CALLPILOT</p><h2>Setup & access</h2><p>Everything needed to receive calls and control this Mac, in one place.</p></div>
+      <article id="desktopSetupCard" class="card desktop-setup-card" hidden><div><span class="live"><i></i> CALLPILOT FOR MAC</span><h3 id="setupHeroTitle">Finish connecting this Mac</h3><p id="setupHeroText">Enter your access code, calling number, and PIN. CallPilot handles the technical setup.</p></div><button id="openOnboarding" class="primary">Continue setup</button></article>
       <article id="billingCard" class="card billing-card" hidden>
         <div class="billing-offer"><span id="billingBadge">LAUNCH OFFER</span><h3 id="billingTitle">Free through August 15</h3><p id="billingMessage">Then $4.99/month for your personal number and Mac agent. Cancel anytime.</p></div>
         <div class="billing-price"><strong><small>$</small>4.99</strong><span>per month<br>after launch</span></div>
         <div class="billing-usage"><small>THIS MONTH</small><div><span id="billingCallUsage">0 / 60 call min</span><span id="billingAiUsage">0 / 1,000 AI requests</span><span id="billingSmsUsage">0 / 50 messages</span></div></div>
         <button id="billingAction" class="primary">Add payment method</button>
       </article>
-      <div class="setup-grid">
-        <article class="card setup-step"><b>01</b><h3>Create each user</h3><p>Run <code>npm run users -- add</code> with their workspace, approved callers, PIN, model, and notification channel.</p></article>
-        <article class="card setup-step"><b>02</b><h3>Expose one endpoint</h3><p>Start a secure HTTPS tunnel to port 8787 and set <code>PUBLIC_BASE_URL</code> to its public URL.</p></article>
-        <article class="card setup-step"><b>03</b><h3>Assign each number</h3><p>Run <code>npm run provision:twilio -- --user=id</code>. The dialed number selects exactly one isolated profile.</p></article>
+      <div class="setup-essentials">
+        <article class="card essential-card"><span class="essential-icon">☎</span><div><small>PERSONAL NUMBER</small><b id="setupNumberStatus">Not assigned</b><p>Call this number from anywhere.</p></div><i id="setupNumberCheck"></i></article>
+        <article class="card essential-card"><span class="essential-icon">◉</span><div><small>APPROVED CALLER</small><b id="setupCallerStatus">Not added</b><p>Only this phone can give commands.</p></div><i id="setupCallerCheck"></i></article>
+        <article class="card essential-card"><span class="essential-icon">↗</span><div><small>MAC CONNECTION</small><b id="setupRelayStatus">Connecting</b><p>This Mac connects privately—no open port.</p></div><i id="setupRelayCheck"></i></article>
+        <article class="card essential-card"><span class="essential-icon">⌘</span><div><small>MAC ACCESS</small><b id="setupPermissionStatus">Review permissions</b><p>Required for apps, files, and screen control.</p></div><i id="setupPermissionCheck"></i></article>
       </div>
-      <div id="healthGrid" class="health-grid"></div>
       <article class="card permission-card">
-        <div><p class="eyebrow">MACOS CONTROL PLANE</p><h3>Computer permissions</h3><p>CallPilot needs Accessibility and Automation for app control, plus file access for Desktop and Downloads. macOS requires the owner to approve these permissions locally.</p></div>
+        <div><p class="eyebrow">ALLOW MAC CONTROL</p><h3>Computer permissions</h3><p>Apple requires you to approve these locally. Start with Accessibility and Application Control; add Screen Recording for visual tasks.</p></div>
         <div id="permissionGrid" class="permission-grid"></div>
         <div class="permission-actions"><button class="secondary" data-permission="accessibility">Enable Accessibility</button><button class="secondary" data-permission="automation">Enable Application Control</button><button class="secondary" data-permission="screenRecording">Enable Screen Recording</button><button class="secondary" data-permission="fullDisk">Open Full Disk Access</button></div>
-        <small id="nodeExecutable"></small>
+        <small id="nodeExecutable" hidden></small>
       </article>
-      <article class="card options-card">
-        <div class="section-title"><div><p class="eyebrow">PHONE EDGE OPTIONS</p><h3>Choose the access path that fits</h3></div><span class="demo-pill">MODULAR</span></div>
-        <div class="option-row"><b>Browser voice</b><span>$0 carrier cost</span><p>Works from this dashboard using the browser microphone. Best through a VPN or authenticated web deployment.</p></div>
-        <div class="option-row"><b>Low-cost programmable number</b><span>from ~$0.30/mo + usage</span><p>Bandwidth, SignalWire, or Telnyx. Best long-term economics; each needs a media adapter.</p></div>
-        <div class="option-row"><b>Twilio ConversationRelay</b><span>fastest setup</span><p>The included adapter bundles the live STT/TTS bridge and minimizes integration work.</p></div>
-        <div class="option-row"><b>Free consumer number</b><span>not API-capable</span><p>Google Voice and TextNow are useful for human calls, but lack supported real-time media APIs for this agent.</p></div>
-      </article>
-      <article class="card config-card"><div><span class="dot"></span><div><b>Current endpoint</b><small id="endpoint">Not configured</small></div></div><div><b>Phone & speech</b><small id="pipeline">Browser · demo</small></div><div><b>Caller allowlist</b><small id="callerCount">Open in development</small></div><a id="googleConnect" href="/auth/google/start">Connect Google</a></article>
+      <article class="card integration-card"><div><span class="integration-icon">G</span><div><small>OPTIONAL INTEGRATION</small><h3>Email & calendar</h3><p>Connect Google to send email, attach files, and create calendar events.</p></div></div><a id="googleConnect" href="/auth/google/start">Connect Google</a></article>
+      <details class="card advanced-setup"><summary>Technical details <span>For troubleshooting only</span></summary><div id="healthGrid" class="health-grid"></div><article class="config-card"><div><span class="dot"></span><div><b>Service address</b><small id="endpoint">Not configured</small></div></div><div><b>Phone & speech</b><small id="pipeline">Browser · demo</small></div><div><b>Caller protection</b><small id="callerCount">Not configured</small></div></article></details>
     </section>
   </main>
   <dialog id="quickUserDialog" class="modal quick-user-modal">
@@ -205,6 +202,7 @@
             <label><span>Phone allowed to call</span><input id="setupAllowedCaller" type="tel" inputmode="tel" autocomplete="tel" placeholder="(312) 555-0101" /><small>US numbers may be entered normally. International numbers need their + country code.</small></label>
             <label><span>Voice PIN</span><input id="setupVoicePin" type="password" inputmode="numeric" autocomplete="new-password" pattern="[0-9]{4,12}" maxlength="12" placeholder="4–12 digits" /><small>You will say this PIN at the start of each call.</small></label>
           </div>
+          <div class="keychain-note"><span>🔒</span><div><b>One Apple security prompt</b><p>After you click Activate, macOS may ask for your Mac login password. Choose <strong>Always Allow</strong> once so CallPilot can securely remember this installation.</p></div></div>
           <label class="legal-check activation-consent"><input id="setupActivationConsent" type="checkbox" /><span>I accept the free launch terms, authorize one dedicated Twilio number, and understand voice transcription can make mistakes and local call-recording laws apply. I will not be charged automatically unless I separately add a payment method.</span></label>
           <div id="onboardingProgress" class="quick-progress" hidden><i></i><span>Securely enrolling this Mac…</span></div>
         </section>

@@ -7,6 +7,9 @@ let onboardingPrompted = false;
 let quickUserRequestId = crypto.randomUUID();
 let onboardingRequestId = crypto.randomUUID();
 let setupProvisionedNumber = "";
+let activeToolFilter = "popular";
+let needsSetupRestart = false;
+let managedSettingsSaved = false;
 const $ = (selector) => document.querySelector(selector);
 
 function escapeHtml(value = "") {
@@ -17,7 +20,7 @@ function showView(id) {
   document.querySelectorAll(".view,.nav").forEach((el) => el.classList.remove("active"));
   $(`#${id}`)?.classList.add("active");
   $(`.nav[data-view='${id}']`)?.classList.add("active");
-  $("h1").textContent = ({ home: "Command center", calls: "Call history", users: "Users & numbers", costs: "Usage & costs", tools: "Tools & plugins", setup: "Setup" })[id] || "CallPilot";
+  $("h1").textContent = ({ home: "Command center", calls: "Call history", users: "Users & numbers", costs: "Usage & costs", tools: "Capabilities", setup: "Setup" })[id] || "CallPilot";
 }
 
 function money(value, digits = 2) { return `$${Number(value || 0).toFixed(digits)}`; }
@@ -67,7 +70,7 @@ function render() {
   $("#taskTable").innerHTML = `<div class="table-row head"><div>REQUEST</div><div>CALLER / USER</div><div>TIME / OPENAI</div><div>STATUS</div></div>` + (tasks.length ? tasks.map((task) => `
     <div class="table-row"><div><b>${escapeHtml(task.title)}</b></div><span>${escapeHtml(task.caller)}${task.userId ? ` · ${escapeHtml(task.userId)}` : ""}</span><span>${when(task.createdAt)}${task.usage ? ` · $${Number(task.usage.estimatedUsd).toFixed(4)}` : ""}</span><div><span class="badge ${task.status}">${escapeHtml(task.status.replaceAll("_", " "))}</span></div></div>`).join("") : `<div class="empty"><p>No tasks recorded</p></div>`);
 
-  $("#toolGrid").innerHTML = (state.tools || []).map((tool) => `<article class="card tool-card"><div class="tool-head"><h3>${escapeHtml(tool.name.replaceAll("_", " "))}</h3><span class="risk ${tool.risk}">${escapeHtml(tool.risk)}</span></div><p>${escapeHtml(tool.description)}</p></article>`).join("");
+  renderTools();
 
   $("#profileTotal").textContent = users.length;
   $("#addUser").hidden = Boolean(state.managed && users.length);
@@ -110,10 +113,60 @@ function render() {
   $("#permissionGrid").innerHTML = permissions.map(([name, ok, detail]) => `<div class="permission-item ${ok ? "ok" : ""}"><i></i><div><b>${escapeHtml(name)}</b><small>${ok ? "Ready" : ok === null ? "Approve in Settings" : "Permission needed"} · ${escapeHtml(detail)}</small></div></div>`).join("");
   $("#nodeExecutable").textContent = state.permissions?.nodeExecutable ? `Grant access to: ${state.permissions.nodeExecutable}` : "Checking the local service executable…";
   $("#desktopSetupCard").hidden = !state.desktop?.isDesktopApp;
+  renderSetupSummary(users);
   renderBilling();
   if ($("#onboardingDialog")?.open && onboardingStep === 1) renderOnboardingPermissionState();
-  if (state.desktop?.isDesktopApp && !state.desktop?.onboardingComplete && !onboardingPrompted) {
+  if (state.desktop?.isDesktopApp && (!state.desktop?.onboardingComplete || !users.length) && !onboardingPrompted) {
     onboardingPrompted = true; setTimeout(() => openOnboarding(), 250);
+  }
+}
+
+function toolCategory(name) {
+  if (/file|document|spreadsheet|read_|dictate|summarize/.test(name)) return "files";
+  if (/email|sms|calendar|google_drive/.test(name)) return "communication";
+  if (/web|browser|youtube|research|download/.test(name)) return "web";
+  if (/application|computer|desktop|macos|open_item|open_files/.test(name)) return "apps";
+  return "automation";
+}
+
+function toolLabel(name) {
+  const labels = {
+    visual_computer_task: "Use unfamiliar apps", browser_automation: "Control websites", computer_action: "Control keyboard & mouse",
+    macos_system_control: "Control Mac settings", emergency_lockdown: "Emergency lock", run_workflow: "Run saved routines",
+    research_to_document: "Research into a document", research_to_spreadsheet: "Research into a spreadsheet",
+    download_application_installer: "Download an app", inspect_desktop_state: "Check what is open", completion_check: "Verify the result"
+  };
+  return labels[name] || name.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function renderTools() {
+  const search = $("#toolSearch")?.value.trim().toLowerCase() || "";
+  const popular = new Set(["find_files", "summarize_document", "open_application", "visual_computer_task", "browser_automation", "play_youtube", "send_email", "create_calendar_event", "macos_system_control", "emergency_lockdown", "run_workflow", "research_to_spreadsheet"]);
+  const tools = (state.tools || []).map((tool) => ({ ...tool, category: toolCategory(tool.name) })).filter((tool) => {
+    const categoryMatch = activeToolFilter === "popular" ? (search ? true : popular.has(tool.name)) : tool.category === activeToolFilter;
+    return categoryMatch && (!search || `${toolLabel(tool.name)} ${tool.description}`.toLowerCase().includes(search));
+  });
+  $("#installedToolCount").textContent = (state.tools || []).length;
+  $("#toolGrid").innerHTML = tools.map((tool) => {
+    const needsConfirmation = tool.risk !== "read";
+    return `<article class="card tool-card" data-category="${tool.category}"><div class="tool-icon ${tool.category}">${({ files: "▤", apps: "⌘", web: "↗", communication: "◌", automation: "✦" })[tool.category]}</div><div class="tool-copy"><small>${escapeHtml(tool.category)}</small><h3>${escapeHtml(toolLabel(tool.name))}</h3><p>${escapeHtml(tool.description.replace(/\s*Read-only\.?$/i, ""))}</p></div><span class="tool-safety ${needsConfirmation ? "confirm" : "auto"}">${needsConfirmation ? "One confirmation" : "Automatic"}</span></article>`;
+  }).join("");
+  $("#toolEmpty").hidden = tools.length > 0;
+}
+
+function renderSetupSummary(users) {
+  const user = users[0]; const permissionsReady = Boolean(state.permissions?.accessibility && state.permissions?.automation);
+  $("#setupNumberStatus").textContent = user?.phoneNumber || "Not assigned";
+  $("#setupCallerStatus").textContent = user?.allowedCallers?.[0] || "Not added";
+  $("#setupRelayStatus").textContent = state.relayConnected ? "Connected" : state.managed ? "Connecting" : "Local mode";
+  $("#setupPermissionStatus").textContent = permissionsReady ? "Ready" : "Action needed";
+  [["#setupNumberCheck", Boolean(user?.phoneNumber)], ["#setupCallerCheck", Boolean(user?.allowedCallers?.length)], ["#setupRelayCheck", Boolean(state.relayConnected || !state.managed)], ["#setupPermissionCheck", permissionsReady]].forEach(([selector, ready]) => {
+    $(selector).className = ready ? "ready" : "needed"; $(selector).textContent = ready ? "✓" : "!";
+  });
+  if (state.desktop?.onboardingComplete && user?.phoneNumber) {
+    $("#setupHeroTitle").textContent = "This Mac is connected";
+    $("#setupHeroText").textContent = "Your number, caller protection, and secure connection are configured.";
+    $("#openOnboarding").textContent = "Review access";
   }
 }
 
@@ -157,6 +210,12 @@ $("#billingAction")?.addEventListener("click", async () => {
 document.querySelectorAll(".nav").forEach((button) => button.addEventListener("click", () => showView(button.dataset.view)));
 document.querySelectorAll("[data-view-target]").forEach((button) => button.addEventListener("click", () => showView(button.dataset.viewTarget)));
 document.querySelectorAll("[data-close]").forEach((button) => button.addEventListener("click", () => $(`#${button.dataset.close}`).close()));
+$("#toolSearch")?.addEventListener("input", renderTools);
+document.querySelectorAll("[data-tool-filter]").forEach((button) => button.addEventListener("click", () => {
+  activeToolFilter = button.dataset.toolFilter;
+  document.querySelectorAll("[data-tool-filter]").forEach((item) => item.classList.toggle("active", item === button));
+  renderTools();
+}));
 document.querySelectorAll("[data-permission]").forEach((button) => button.addEventListener("click", async () => {
   try {
     const result = await api("/api/permissions/open", { method: "POST", body: JSON.stringify({ pane: button.dataset.permission }) });
@@ -434,7 +493,7 @@ function setOnboardingStep(step) {
   onboardingStep = Math.min(Math.max(step, 0), 1);
   document.querySelectorAll(".onboarding-panel").forEach((panel) => panel.classList.toggle("active", Number(panel.dataset.panel) === onboardingStep));
   document.querySelectorAll("[data-onboarding-step]").forEach((button) => button.classList.toggle("active", Number(button.dataset.onboardingStep) === onboardingStep));
-  $("#onboardingNext").textContent = onboardingStep === 0 ? "Activate & claim number" : state.desktop?.onboardingComplete ? "Done" : "Finish & restart";
+  $("#onboardingNext").textContent = onboardingStep === 0 ? "Activate & claim number" : needsSetupRestart ? "Finish & restart" : "Done";
   $("#onboardingError").textContent = "";
   if (onboardingStep === 1) {
     $("#setupPersonalNumber").textContent = setupProvisionedNumber || state.users?.[0]?.phoneNumber || "Number pending";
@@ -464,7 +523,10 @@ async function activateManagedMac() {
   const messages = ["Validating your access code…", "Claiming the lowest-cost available number…", "Protecting this Mac with your caller and PIN…"];
   const timers = messages.map((message, index) => setTimeout(() => { $("#onboardingProgress span").textContent = message; }, 850 * (index + 1)));
   try {
-    await api("/api/desktop/settings", { method: "POST", body: JSON.stringify(managedDesktopPayload(false)) });
+    if (!state.desktop?.onboardingComplete && !managedSettingsSaved) {
+      await api("/api/desktop/settings", { method: "POST", body: JSON.stringify(managedDesktopPayload(true)) });
+      managedSettingsSaved = true; needsSetupRestart = true;
+    }
     const result = await api("/api/users/quick-onboard", { method: "POST", body: JSON.stringify({
       requestId: onboardingRequestId,
       id: "owner",
@@ -488,9 +550,8 @@ async function activateManagedMac() {
 }
 
 async function finishManagedSetup() {
-  if (state.desktop?.onboardingComplete) { $("#onboardingDialog").close(); return; }
+  if (!needsSetupRestart) { $("#onboardingDialog").close(); return; }
   const button = $("#onboardingNext"); button.disabled = true; button.textContent = "Restarting…";
-  await api("/api/desktop/settings", { method: "POST", body: JSON.stringify(managedDesktopPayload(true)) });
   await api("/api/desktop/restart", { method: "POST", body: "{}" });
 }
 
