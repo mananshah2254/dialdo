@@ -15,6 +15,5 @@ COPY --from=build /app/dist ./dist
 RUN mkdir -p /data && chown -R node:node /data /app
 USER node
 EXPOSE 8080
-VOLUME ["/data"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD node -e "fetch('http://127.0.0.1:8080/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
 CMD ["node", "--experimental-sqlite", "dist/control-plane.js"]
