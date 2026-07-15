@@ -1,0 +1,89 @@
+# CallPilot for macOS
+
+The Mac app is the recommended installation for end users. Computer control must execute on the user's own Mac, so a web-only product cannot replace the local agent. A hosted web control plane can be added later for account and fleet administration without moving file or UI execution off-device.
+
+## Install
+
+The current installer is for Apple Silicon Macs running macOS 12 or newer.
+
+1. Open `CallPilot-0.1.0-arm64.dmg` and drag CallPilot to Applications.
+2. For an unsigned development build, Control-click CallPilot in Finder, choose **Open**, then confirm. Do not instruct users to disable Gatekeeper globally.
+3. Complete the in-app setup assistant. In managed mode the user enters an owner-issued invitation code instead of Twilio, OpenAI, or Cloudflare credentials. The final click enrolls the Mac, reuses or purchases one dedicated number, and stores only a random per-device credential with macOS secure storage.
+   - When upgrading an earlier unsigned development build to an ad-hoc or Developer ID signed build, macOS may ask once whether the newly signed CallPilot may access its existing Keychain item. Confirm this prompt yourself; the app cannot safely approve it for you. A clean installation does not have an older item to migrate.
+4. Choose the narrowest workspace that contains the files the agent should use.
+5. In **System Settings → Privacy & Security**, grant CallPilot only the permissions needed for the enabled tools:
+   - Accessibility for keyboard, mouse, app, brightness, and volume control.
+   - Automation when macOS asks to control Finder, browsers, Mail, or other apps.
+   - Screen Recording for screenshot-guided tasks and render checks.
+   - Full Disk Access only when the selected workflow must reach protected folders. Prefer a normal workspace without it.
+6. Enable **Launch at Login** in the setup assistant if remote calls must work after login.
+
+The Mac must be powered on, awake, connected to the internet, and logged into the correct macOS user. A locked screen permits some file and background actions but blocks many visual tasks. FileVault prevents all execution until the Mac has been unlocked after a restart.
+
+## Onboard another user
+
+Open **Users & numbers → Onboard user**. The local administrator supplies the person's name, exact approved calling number, spoken PIN, workspace on this Mac, preferred US area code, model, and notification destination. One final action then:
+
+1. checks the shared Twilio account for an unused voice-capable number in that area code;
+2. reuses it when possible, avoiding another purchase;
+3. otherwise buys the first available voice/SMS number after explicit charge acknowledgment;
+4. points its incoming voice webhook at CallPilot; and
+5. stores the enabled profile with a hashed PIN and isolated workspace.
+
+Provisioning is serialized so two clicks cannot race for one number. Each submission has an idempotency identifier, so retrying after a lost response returns the completed profile instead of buying another number. If the local profile cannot be stored after a new purchase, CallPilot attempts to release that just-purchased number.
+
+Computer permissions are granted once to the CallPilot app on each Mac, not separately per profile. Each permission button opens the exact macOS Settings pane, but Apple requires a person physically at that Mac to approve it. For truly separate users controlling their own computers, install CallPilot on each Mac and run the owner setup there; do not point multiple remote computers at one local agent instance.
+
+## Shared service and self-hosted mode
+
+For distribution, use managed mode. Every Mac connects outbound to the one shared gateway hostname, and the dialed number selects the correct device. Provider keys never enter the DMG or the friend's Mac. See [Managed multi-Mac service](MANAGED_SERVICE.md).
+
+The advanced self-hosted mode remains available for an owner who wants one Mac to receive Twilio directly:
+
+Use one Twilio voice number per user. Point each number's incoming voice webhook to:
+
+```text
+https://YOUR-STABLE-HOSTNAME/twilio/voice
+```
+
+The Cloudflare Tunnel hostname must forward to `http://localhost:8787`. Paste the tunnel token into the setup assistant; CallPilot supplies it to the bundled `cloudflared` process through its environment, writes local logs with owner-only permissions, and restarts the tunnel if it exits.
+
+Do not copy shared provider credentials to customer Macs. Managed mode keeps them on the authenticated gateway and rate-limits the narrow proxy operations. Shared accounts still create a common spending and abuse boundary, so use provider alerts, geographic restrictions, and per-user budgets before public enrollment.
+
+An existing legacy `com.callpilot.agent` LaunchAgent may already own port 8787. CallPilot checks for that exact service, stops it with `launchctl`, waits for the port, and retries. A different process is left untouched and produces a startup error instead. The legacy `com.callpilot.tunnel` may remain active during migration; do not run it together with CallPilot's token-managed tunnel permanently.
+
+## Build locally
+
+Building requires Node.js 22.12 or newer. End users installing the DMG do not need Node.js.
+
+```bash
+npm install
+npm run check
+npm run pack:mac
+npm run dist:mac
+```
+
+`pack:mac` creates `release/mac-arm64/CallPilot.app`. `dist:mac` creates the DMG. The build downloads the pinned Cloudflare Tunnel binary, verifies its SHA-256 digest, and packages it as an app resource.
+
+## Sign and notarize for other users
+
+For public distribution, use an Apple Developer Program account and a **Developer ID Application** certificate. Supply electron-builder's Apple notarization credentials in the build environment (App Store Connect API key, key ID, and issuer ID), then run `npm run dist:mac`. Never put signing credentials in `.env`, source control, or the application bundle.
+
+Before release, verify the artifact:
+
+```bash
+hdiutil verify release/CallPilot-0.1.0-arm64.dmg
+codesign --verify --deep --strict --verbose=2 release/mac-arm64/CallPilot.app
+spctl --assess --type execute --verbose=2 release/mac-arm64/CallPilot.app
+```
+
+An ad-hoc or unsigned development build is appropriate only for local testing. It will trigger Gatekeeper and cannot provide a polished installation experience for external users.
+
+## Operational boundaries
+
+- Phone audio and transcripts may contain mistakes. Require explicit confirmation for email, edits, deletion, purchases, security changes, and power actions.
+- Call recording and transcription laws vary by jurisdiction. Configure disclosure and consent for every location in which calls may originate or be received.
+- Browser and UI automation can fail after layout changes, sign-outs, unexpected modal windows, CAPTCHAs, permission prompts, or network errors. CallPilot inspects app state first, bounds repeated actions, and independently checks visible completion, but it still stops instead of guessing at credentials, payments, and ambiguous destructive actions.
+- iMessage has no general-purpose supported server API. Use SMS or email for dependable completion notifications; AppleScript-based Messages automation is local, permission-dependent, and unsuitable as the only channel.
+- Provider rate limits, number availability, Twilio country rules, Cloudflare availability, and OpenAI model pricing can change. Review the operations and cost documents before each release.
+- Full computer control is inherently high risk. Keep caller allowlists exact, use unique PINs, protect the Twilio account with MFA, keep macOS updated, review plugins, and audit completed actions.

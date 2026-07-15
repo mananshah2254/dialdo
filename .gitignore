@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+.DS_Store
+agentic-calls-data/
+control-plane-data/
+.env.control-plane
+coverage/
+release/
+release-live/
+vendor/cloudflared/*/
+*.log

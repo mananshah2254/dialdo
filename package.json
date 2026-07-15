@@ -1,0 +1,106 @@
+{
+  "name": "agentic-calls",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A local-first voice agent that turns phone calls into secure computer actions.",
+  "author": "CallPilot",
+  "engines": { "node": ">=22.12.0" },
+  "type": "module",
+  "main": "dist/desktop.js",
+  "scripts": {
+    "dev": "npm run build && electron dist/desktop.js",
+    "dev:mac": "PORT=8790 npm run dev",
+    "dev:server": "NODE_OPTIONS=--experimental-sqlite tsx watch src/server.ts",
+    "build": "tsc",
+    "start": "electron dist/desktop.js",
+    "start:server": "node --experimental-sqlite dist/server.js",
+    "dev:control-plane": "NODE_OPTIONS=--experimental-sqlite tsx watch src/control-plane.ts",
+    "start:control-plane": "node --experimental-sqlite dist/control-plane.js",
+    "doctor": "NODE_OPTIONS=--experimental-sqlite tsx src/cli/doctor.ts",
+    "users": "NODE_OPTIONS=--experimental-sqlite tsx src/cli/users.ts",
+    "provision:twilio": "NODE_OPTIONS=--experimental-sqlite tsx src/cli/provision-twilio.ts",
+    "install:service": "node scripts/install-launch-agent.mjs",
+    "pack:mac": "node scripts/fetch-cloudflared.mjs arm64 && npm run build && electron-builder --mac dir --arm64 && node scripts/ensure-local-signature.mjs release/mac-arm64/CallPilot.app",
+    "dist:mac": "npm run pack:mac && electron-builder --mac dmg --arm64 --prepackaged release/mac-arm64",
+    "dist:mac:universal": "node scripts/fetch-cloudflared.mjs all && npm run build && electron-builder --mac dir --universal && node scripts/ensure-local-signature.mjs release/mac-universal/CallPilot.app && electron-builder --mac dmg --universal --prepackaged release/mac-universal",
+    "test": "NODE_OPTIONS=--experimental-sqlite vitest run",
+    "test:live": "NODE_OPTIONS=--experimental-sqlite tsx src/cli/live-test.ts",
+    "check": "tsc --noEmit && node --check public/app.js && npm test"
+  },
+  "dependencies": {
+    "docx": "^9.5.1",
+    "dotenv": "^16.6.1",
+    "exceljs": "^4.4.0",
+    "express": "^5.1.0",
+    "pdf-parse": "^2.4.5",
+    "pino": "^9.7.0",
+    "playwright-core": "^1.55.0",
+    "twilio": "^6.0.2",
+    "ws": "^8.18.3",
+    "zod": "^3.25.76"
+  },
+  "overrides": {
+    "exceljs": {
+      "uuid": "^11.1.1"
+    }
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.3",
+    "@types/node": "^24.0.14",
+    "@types/ws": "^8.18.1",
+    "electron": "^41.7.1",
+    "electron-builder": "^26.15.3",
+    "tsx": "^4.20.3",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  },
+  "build": {
+    "appId": "com.callpilot.mac",
+    "productName": "CallPilot",
+    "copyright": "Copyright © 2026 CallPilot",
+    "asar": true,
+    "asarUnpack": [
+      "node_modules/pdf-parse/**/*",
+      "node_modules/pdfjs-dist/**/*"
+    ],
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "public/**/*",
+      "package.json",
+      "node_modules/**/*"
+    ],
+    "extraResources": [
+      { "from": "workflows.json", "to": "workflows.json" },
+      { "from": "build/trayTemplate.png", "to": "assets/trayTemplate.png" },
+      { "from": "vendor/cloudflared", "to": "cloudflared" }
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "notarize": true,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "CallPilot uses the microphone only for the local voice simulator.",
+        "NSAppleEventsUsageDescription": "CallPilot controls approved applications to complete voice-authorized tasks.",
+        "NSScreenCaptureUsageDescription": "CallPilot captures the screen only for requested visual tasks and render-status checks."
+      },
+      "target": ["dmg", "zip"]
+    },
+    "dmg": {
+      "title": "CallPilot ${version}",
+      "iconSize": 104,
+      "contents": [
+        { "x": 150, "y": 180, "type": "file" },
+        { "x": 430, "y": 180, "type": "link", "path": "/Applications" }
+      ]
+    },
+    "artifactName": "CallPilot-${version}-${arch}.${ext}"
+  }
+}

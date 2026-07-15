@@ -1,0 +1,45 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { WebSocket } from "ws";
+import { afterEach, describe, expect, it } from "vitest";
+import { createControlPlane } from "../src/control-plane.js";
+
+let directory = "";
+afterEach(async () => { if (directory) await rm(directory, { recursive: true, force: true }); directory = ""; });
+
+describe("managed control plane", () => {
+  it("enrolls a Mac and accepts only its outbound authenticated relay", async () => {
+    directory = await mkdtemp(path.join(os.tmpdir(), "callpilot-gateway-test-"));
+    const enrollmentCode = "test-installation-code"; const deviceId = randomUUID(); const deviceToken = randomBytes(32).toString("hex");
+    const created = await createControlPlane({
+      PORT: 8080, CONTROL_PLANE_PUBLIC_URL: "https://voice.example.com", CONTROL_PLANE_DATA_DIR: directory,
+      CONTROL_PLANE_ENROLLMENT_CODE: enrollmentCode, CONTROL_PLANE_AI_RPM: 10, CONTROL_PLANE_MAX_CALL_SECONDS: 300,
+      TWILIO_ACCOUNT_SID: `AC${"a".repeat(32)}`, TWILIO_AUTH_TOKEN: "a".repeat(32), TWILIO_WEBHOOK_AUTH_TOKEN: "b".repeat(32), OPENAI_API_KEY: "sk-test"
+    });
+    await new Promise<void>((resolve) => created.server.listen(0, "127.0.0.1", resolve));
+    const port = (created.server.address() as AddressInfo).port; const origin = `http://127.0.0.1:${port}`;
+    try {
+      const denied = await fetch(`${origin}/v1/enroll`, { method: "POST", headers: { "content-type": "application/json", "x-enrollment-code": "wrong-code-value" }, body: JSON.stringify({ deviceId, deviceToken, label: "Test Mac" }) });
+      expect(denied.status).toBe(403);
+      const enrolled = await fetch(`${origin}/v1/enroll`, { method: "POST", headers: { "content-type": "application/json", "x-enrollment-code": enrollmentCode }, body: JSON.stringify({ deviceId, deviceToken, label: "Test Mac" }) });
+      expect(enrolled.status).toBe(201);
+      const unauthorized = await fetch(`${origin}/v1/device`); expect(unauthorized.status).toBe(401);
+      const blockedModel = await fetch(`${origin}/v1/openai/responses`, {
+        method: "POST", headers: { authorization: `Bearer ${deviceId}.${deviceToken}`, "content-type": "application/json" },
+        body: JSON.stringify({ model: "unrestricted-expensive-model", input: "test" })
+      });
+      expect(blockedModel.status).toBe(400);
+
+      const socket = new WebSocket(`ws://127.0.0.1:${port}/v1/device-relay`, { headers: { authorization: `Bearer ${deviceId}.${deviceToken}` } });
+      await new Promise<void>((resolve, reject) => { socket.once("open", resolve); socket.once("error", reject); });
+      const state = await fetch(`${origin}/v1/device`, { headers: { authorization: `Bearer ${deviceId}.${deviceToken}` } });
+      expect(await state.json()).toMatchObject({ online: true, device: { id: deviceId, label: "Test Mac" } });
+      socket.close(); await new Promise<void>((resolve) => socket.once("close", () => resolve()));
+    } finally {
+      await new Promise<void>((resolve) => created.server.close(() => resolve())); created.store.close();
+    }
+  });
+});

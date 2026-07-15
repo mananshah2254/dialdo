@@ -1,0 +1,45 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { config } from "../src/config.js";
+import { defaultDesktopSettings, desktopEnvironment, desktopSettingsFromEnvironment, publicDesktopSettings } from "../src/desktop-config.js";
+import { createApp, type DesktopRuntime } from "../src/server.js";
+
+const created: string[] = [];
+afterEach(async () => { await Promise.all(created.splice(0).map((folder) => rm(folder, { recursive: true, force: true }))); });
+
+describe("macOS desktop distribution", () => {
+  it("maps encrypted settings to runtime environment without exposing secrets publicly", () => {
+    const settings = { ...defaultDesktopSettings, onboardingComplete: true, openaiApiKey: "secret-openai", twilioAccountSid: `AC${"a".repeat(32)}`, twilioAuthToken: "secret-twilio", cloudflareTunnelToken: "secret-tunnel", publicBaseUrl: "https://voice.example.com" };
+    const environment = desktopEnvironment(settings, { dataDir: "/data", workflowsFile: "/workflows.json", chromeExecutable: "/Chrome" });
+    expect(environment.OPENAI_API_KEY).toBe("secret-openai"); expect(environment.DATA_DIR).toBe("/data");
+    const publicValue = publicDesktopSettings(settings, true); expect(publicValue).not.toHaveProperty("openaiApiKey"); expect(publicValue).not.toHaveProperty("cloudflareTunnelToken"); expect(publicValue.tunnelTokenConfigured).toBe(true);
+  });
+
+  it("converts a configured legacy environment into encrypted desktop settings", () => {
+    const settings = desktopSettingsFromEnvironment({
+      OPENAI_API_KEY: "legacy-openai", OPENAI_MODEL: "gpt-5.4-mini", PHONE_MODE: "twilio-media",
+      TWILIO_ACCOUNT_SID: `AC${"b".repeat(32)}`, TWILIO_AUTH_TOKEN: "legacy-twilio",
+      PUBLIC_BASE_URL: "https://voice.example.com", DASHBOARD_TOKEN: "legacy-dashboard"
+    });
+    expect(settings).toMatchObject({ onboardingComplete: true, openaiApiKey: "legacy-openai", openaiModel: "gpt-5.4-mini", twilioAuthToken: "legacy-twilio", dashboardToken: "legacy-dashboard" });
+  });
+
+  it("provides loopback-only guided settings and folder chooser endpoints", async () => {
+    const dataDir = await mkdtemp(path.join(os.tmpdir(), "callpilot-desktop-")); created.push(dataDir); let saved: Record<string, unknown> | undefined; let launchAtLogin = false;
+    const runtime: DesktopRuntime = {
+      state: () => ({ isDesktopApp: true, onboardingComplete: false }),
+      saveSettings: async (input) => { saved = input; }, chooseDirectory: async () => "/Users/Test", setLaunchAtLogin: (enabled) => { launchAtLogin = enabled; }, restart: () => undefined
+    };
+    const createdApp = await createApp({ ...config, dataDir, openai: { ...config.openai, apiKey: undefined } }, runtime);
+    await new Promise<void>((resolve) => createdApp.server.listen(0, "127.0.0.1", resolve)); const port = (createdApp.server.address() as AddressInfo).port;
+    try {
+      const state = await fetch(`http://127.0.0.1:${port}/api/state`).then((response) => response.json()) as { desktop: { isDesktopApp: boolean } }; expect(state.desktop.isDesktopApp).toBe(true);
+      const folder = await fetch(`http://127.0.0.1:${port}/api/desktop/choose-directory`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((response) => response.json()) as { path: string }; expect(folder.path).toBe("/Users/Test");
+      const response = await fetch(`http://127.0.0.1:${port}/api/desktop/settings`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ onboardingComplete: true, openaiApiKey: "sk-test", openaiModel: "gpt-5.4-nano", twilioAccountSid: "", twilioAuthToken: "", publicBaseUrl: "", cloudflareTunnelToken: "", phoneMode: "browser", speechProvider: "openai", googleClientId: "", googleClientSecret: "", launchAtLogin: true }) });
+      expect(response.ok).toBe(true); expect(saved).toMatchObject({ onboardingComplete: true, phoneMode: "browser" }); expect(launchAtLogin).toBe(true);
+    } finally { await new Promise<void>((resolve) => createdApp.server.close(() => resolve())); createdApp.store.close(); }
+  });
+});

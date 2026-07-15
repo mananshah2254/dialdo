@@ -1,0 +1,14 @@
+services:
+  callpilot-control-plane:
+    build:
+      context: .
+      dockerfile: Dockerfile.control-plane
+    restart: unless-stopped
+    env_file: .env.control-plane
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - callpilot-control-plane-data:/data
+
+volumes:
+  callpilot-control-plane-data:

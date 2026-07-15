@@ -1,0 +1,64 @@
+# Architecture
+
+## Managed multi-Mac deployment
+
+```text
+PSTN caller → personal Twilio number → shared control plane hostname
+                                             │ number → device route
+                                             │ shared OpenAI/Twilio credentials
+                                             ▼
+                                  outbound authenticated device WSS
+                                             │
+                                             ▼
+                                    CallPilot on the user's Mac
+                               orchestrator → plugins → local computer
+```
+
+This is the distribution architecture. One public gateway owns the hostname and multiplexes calls by an opaque call ID to the Mac bound to the dialed number. Provider secrets remain on the gateway. Device tokens are random, stored encrypted by macOS, and accepted only for the limited AI, SMS, artifact, status, and relay endpoints. See `docs/MANAGED_SERVICE.md`.
+
+## Self-hosted single-Mac deployment
+
+```text
+PSTN caller
+  │
+  ▼
+Personal Twilio number ─ signed webhook ─► /twilio/voice
+  │                                  │
+  ├─ ConversationRelay ─────────────► /voice-stream
+  │                                  or
+  └─ bidirectional PCMU stream ─────► /media-stream
+                                         │
+                    adaptive VAD + contextual STT + TTS
+                                         │
+                                         ▼
+                            number → UserProfile
+                     workspace / model / OAuth / notifier
+                                         │
+                                  Orchestrator
+                           allowlist → PIN → plan
+                                         │
+                               risk/confirmation gate
+                                         │
+         ┌───────────────┬───────────────┼──────────────┬────────────────┐
+         ▼               ▼               ▼              ▼                ▼
+ files/documents   macOS/Chrome    Gmail/SMS/Calendar  plugins     visual fallback
+         │               │               │              │                │
+         └───────────────┴───────────────┼──────────────┴────────────────┘
+                                         │
+                    strategy + goal criteria + evidence ledger
+             (fresh risk gate, recovery model, twelve-action limit)
+                                 ▼
+                      SQLite audit + notification
+```
+
+The self-hosted public tunnel exposes phone webhooks, WebSockets, and unguessable one-hour image artifacts used only for requested MMS screenshots. The dashboard and simulator remain loopback-only. Managed mode replaces the per-Mac tunnel with an authenticated outbound device relay; it never exposes a remote shell and does not pretend an offline device is reachable.
+
+The plugin boundary is `ToolDefinition`: JSON schema, description, risk classification, and an async executor. The orchestrator owns confirmation and audit policy, so tools cannot opt themselves out of those checks.
+
+For a new free-form request, the planner is forced to define an objective, an adaptable ordered strategy, observable success criteria, safe assumptions, and one first action. After each result it must use the structured `advance_goal` contract to assess every criterion from evidence, then either finish or choose exactly one next action. The orchestrator preserves those assessments across the chain and refuses to treat a successful click or tool invocation as proof that the overall outcome is complete.
+
+Deterministic semantic tools remain the primary path because they are faster, cheaper, and less sensitive to UI changes. Normal planning uses the profile's inexpensive model; a failure or duplicate-recovery decision escalates from a nano model to `OPENAI_COMPUTER_MODEL`. A duplicate proposal is sent back for a distinct recovery instead of being executed or immediately aborting the task; three distinct failures or twelve executed actions end the run. Side-effecting workflows share one local Mac control lease, preventing concurrent calls or user profiles from interleaving computer changes while a chain is active.
+
+Screenshot-guided control uses `OPENAI_COMPUTER_MODEL` only when the task depends on an unfamiliar visible interface. It can open the named app, uses a higher-detail resized screenshot for coordinate selection, and requires a separate completion-verification pass before success. Screenshots are removed from the local temporary directory when the tool exits.
+
+For Twilio Media Streams, the local turn detector maintains an adaptive noise floor and a 300 ms pre-roll ring, requires sustained speech to open a turn, and uses a longer silence window so compound commands are not split at a brief pause. Cloud transcription receives the previous caller command as bounded context plus product/file vocabulary. Token confidence and explicit hallucination filters reject prompt leakage and common silence completions before orchestration. Only duration, amplitude, confidence, model, and rejection reason are logged; raw audio and transcript text are not added to application logs.

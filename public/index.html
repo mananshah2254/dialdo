@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'" />
+  <title>CallPilot</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/admin.css" />
+  <link rel="stylesheet" href="/v2.css" />
+</head>
+<body>
+  <div class="ambient one"></div><div class="ambient two"></div>
+  <aside>
+    <div class="brand"><span class="brandmark"><i></i><i></i><i></i></span><div><strong>CallPilot</strong><small>REMOTE OS</small></div></div>
+    <nav>
+      <button class="nav active" data-view="home"><span>⌁</span> Command center</button>
+      <button class="nav" data-view="calls"><span>◌</span> Call history</button>
+      <button class="nav" data-view="users"><span>♙</span> Users & numbers</button>
+      <button class="nav" data-view="costs"><span>◒</span> Usage & costs</button>
+      <button class="nav" data-view="tools"><span>◇</span> Tools & plugins</button>
+      <button class="nav" data-view="setup"><span>⚙</span> Setup</button>
+    </nav>
+    <div class="security"><span class="shield">✓</span><div><b>Private by design</b><small>Execution stays on this Mac</small></div></div>
+  </aside>
+
+  <main>
+    <header>
+      <div><p class="eyebrow">VOICE OPERATIONS</p><h1>Command center</h1></div>
+      <div class="status"><span class="dot"></span><span id="connectionText">Local agent online</span></div>
+    </header>
+
+    <section id="home" class="view active">
+      <div class="hero card">
+        <div class="hero-copy">
+          <span class="live"><i></i> READY FOR CALLS</span>
+          <h2>Your whole Mac.<br/><em>One conversation away.</em></h2>
+          <p>Call from anywhere, describe the outcome, and let the local agent plan and complete the work—files, apps, browser, documents, shortcuts, and more.</p>
+          <div class="phone"><small>YOUR AGENT NUMBER</small><strong id="phone">Not connected</strong><button id="copyPhone" title="Copy number">⧉</button></div>
+        </div>
+        <div class="orb-wrap">
+          <div class="rings"><span></span><span></span><span></span><div class="orb"><div class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div></div>
+          <p>Listening standby</p>
+        </div>
+      </div>
+
+      <div class="capability-rail">
+        <article><span>01</span><div><b>Understand</b><small>Natural voice → structured intent</small></div></article>
+        <article><span>02</span><div><b>Plan</b><small>Bounded multi-step execution</small></div></article>
+        <article><span>03</span><div><b>Act locally</b><small>Files, apps, browser & terminal</small></div></article>
+        <article><span>04</span><div><b>Report</b><small>Audited result back to you</small></div></article>
+      </div>
+
+      <div class="metrics">
+        <article class="card metric"><span class="icon cyan">♙</span><div><small>ACTIVE USERS</small><strong id="userCount">0</strong></div><b>Personal agents</b></article>
+        <article class="card metric"><span class="icon cyan">↗</span><div><small>TASKS COMPLETED</small><strong id="completedCount">0</strong></div><b>All time</b></article>
+        <article class="card metric"><span class="icon purple">◒</span><div><small>MODEL TOKEN SPEND</small><strong id="spendTotal">$0.00</strong></div><b>Estimated from usage</b></article>
+        <article class="card metric"><span class="icon green">⌁</span><div><small>SYSTEM MODE</small><strong id="agentMode">Demo</strong></div><b id="modelState">No API key</b></article>
+      </div>
+
+      <div class="grid">
+        <article class="card activity">
+          <div class="section-title"><div><p class="eyebrow">RECENT ACTIVITY</p><h3>Latest requests</h3></div><button class="ghost" data-view-target="calls">View all</button></div>
+          <div id="activityList" class="activity-list"><div class="empty"><span>◌</span><p>No calls yet</p><small>Place a call or try the simulator.</small></div></div>
+        </article>
+        <article class="card simulator">
+          <div class="section-title"><div><p class="eyebrow">TRY IT LOCALLY</p><h3>Voice simulator</h3></div><span class="demo-pill">DEMO</span></div>
+          <div id="chat" class="chat"><div class="bubble agent">CallPilot is ready. What would you like me to do?</div></div>
+          <select id="userSelect" aria-label="Simulated user"></select>
+          <form id="simulateForm"><button type="button" id="micButton" class="mic" aria-label="Speak">●</button><input id="simInput" autocomplete="off" placeholder="Type or speak a request" /><button aria-label="Send">↑</button></form>
+        </article>
+      </div>
+    </section>
+
+    <section id="users" class="view">
+      <div class="page-heading"><div class="section-page"><p class="eyebrow">PERSONAL AGENTS</p><h2>Users & numbers</h2><p>Every number routes to one isolated workspace, security policy, AI model, and notification destination.</p></div><button id="addUser" class="primary">+ Onboard user</button></div>
+      <div class="summary-strip card"><div><small>TOTAL PROFILES</small><b id="profileTotal">0</b></div><div><small>NUMBERS ASSIGNED</small><b id="numberTotal">0</b></div><div><small>ACTIVE ACCESS</small><b id="enabledTotal">0</b></div><div><small>MONTHLY FLOOR</small><b id="monthlyFloor">$0.00</b></div></div>
+      <div id="userGrid" class="user-grid"></div>
+    </section>
+
+    <section id="costs" class="view">
+      <div class="section-page"><p class="eyebrow">TRANSPARENT BILLING</p><h2>Usage & costs</h2><p>Model tokens are recorded per task. Hosted-tool fees, phone, and speech are separate; projections use the documented low-cost workload assumptions.</p></div>
+      <div class="cost-hero">
+        <article class="card cost-total"><small>ESTIMATED MODEL TOKEN SPEND</small><strong id="costActual">$0.0000</strong><p><span id="inputTokens">0</span> input · <span id="outputTokens">0</span> output tokens</p></article>
+        <article class="card projection"><div><small>LOCAL SPEECH ESTIMATE</small><b id="localProjection">$0.00/mo</b></div><div><small>CLOUD SPEECH ESTIMATE</small><b id="cloudProjection">$0.00–$0.00/mo</b></div><p>Includes a personal Twilio number, 60 inbound minutes, Media Streams, and 100 agent requests per user.</p></article>
+      </div>
+      <div class="cost-grid">
+        <article class="card cost-card"><div class="section-title"><div><p class="eyebrow">BY USER</p><h3>Measured API usage</h3></div></div><div id="usageRows" class="usage-rows"></div></article>
+        <article class="card cost-card"><div class="section-title"><div><p class="eyebrow">MODEL COMPARISON</p><h3>100 tasks per user</h3></div></div><div class="price-row"><b>GPT-5 nano</b><span>$0.035/mo</span></div><div class="price-row selected"><b>GPT-5.4 nano</b><span>$0.1225/mo</span></div><div class="price-row"><b>GPT-5.4 mini</b><span>$0.45/mo</span></div><p class="fineprint">Reasoning cost only. Speech, telephone numbers, minutes, taxes, and carrier fees are separate.</p></article>
+      </div>
+    </section>
+
+    <section id="calls" class="view">
+      <div class="section-page"><p class="eyebrow">AUDIT TRAIL</p><h2>Call history</h2><p>Every instruction, decision, confirmation, and result is recorded locally.</p></div>
+      <div id="taskTable" class="card table"></div>
+    </section>
+
+    <section id="tools" class="view">
+      <div class="section-page"><p class="eyebrow">EXTENSIBLE BY DESIGN</p><h2>Tools & plugins</h2><p>Read-only tools run immediately. Actions that affect applications or external services require voice confirmation.</p></div>
+      <div id="toolGrid" class="tool-grid"></div>
+    </section>
+
+    <section id="setup" class="view">
+      <div class="section-page"><p class="eyebrow">GO LIVE</p><h2>Connection setup</h2><p>Three services connect the phone edge to the private agent on this computer.</p></div>
+      <article id="desktopSetupCard" class="card desktop-setup-card" hidden><div><span class="live"><i></i> MAC APP</span><h3>Guided configuration</h3><p>Update providers, tunnel, startup behavior, permissions, and the owner profile without Terminal or an <code>.env</code> file.</p></div><button id="openOnboarding" class="primary">Open setup assistant</button></article>
+      <div class="setup-grid">
+        <article class="card setup-step"><b>01</b><h3>Create each user</h3><p>Run <code>npm run users -- add</code> with their workspace, approved callers, PIN, model, and notification channel.</p></article>
+        <article class="card setup-step"><b>02</b><h3>Expose one endpoint</h3><p>Start a secure HTTPS tunnel to port 8787 and set <code>PUBLIC_BASE_URL</code> to its public URL.</p></article>
+        <article class="card setup-step"><b>03</b><h3>Assign each number</h3><p>Run <code>npm run provision:twilio -- --user=id</code>. The dialed number selects exactly one isolated profile.</p></article>
+      </div>
+      <div id="healthGrid" class="health-grid"></div>
+      <article class="card permission-card">
+        <div><p class="eyebrow">MACOS CONTROL PLANE</p><h3>Computer permissions</h3><p>CallPilot needs Accessibility for typing and clicking, plus file access for Desktop and Downloads. macOS requires the owner to approve these permissions locally.</p></div>
+        <div id="permissionGrid" class="permission-grid"></div>
+        <div class="permission-actions"><button class="secondary" data-permission="accessibility">Open Accessibility</button><button class="secondary" data-permission="screenRecording">Open Screen Recording</button><button class="secondary" data-permission="fullDisk">Open Full Disk Access</button><button class="secondary" data-permission="automation">Open Automation</button></div>
+        <small id="nodeExecutable"></small>
+      </article>
+      <article class="card options-card">
+        <div class="section-title"><div><p class="eyebrow">PHONE EDGE OPTIONS</p><h3>Choose the access path that fits</h3></div><span class="demo-pill">MODULAR</span></div>
+        <div class="option-row"><b>Browser voice</b><span>$0 carrier cost</span><p>Works from this dashboard using the browser microphone. Best through a VPN or authenticated web deployment.</p></div>
+        <div class="option-row"><b>Low-cost programmable number</b><span>from ~$0.30/mo + usage</span><p>Bandwidth, SignalWire, or Telnyx. Best long-term economics; each needs a media adapter.</p></div>
+        <div class="option-row"><b>Twilio ConversationRelay</b><span>fastest setup</span><p>The included adapter bundles the live STT/TTS bridge and minimizes integration work.</p></div>
+        <div class="option-row"><b>Free consumer number</b><span>not API-capable</span><p>Google Voice and TextNow are useful for human calls, but lack supported real-time media APIs for this agent.</p></div>
+      </article>
+      <article class="card config-card"><div><span class="dot"></span><div><b>Current endpoint</b><small id="endpoint">Not configured</small></div></div><div><b>Phone & speech</b><small id="pipeline">Browser · demo</small></div><div><b>Caller allowlist</b><small id="callerCount">Open in development</small></div><a id="googleConnect" href="/auth/google/start">Connect Google</a></article>
+    </section>
+  </main>
+  <dialog id="quickUserDialog" class="modal quick-user-modal">
+    <form id="quickUserForm">
+      <div id="quickUserFields">
+        <div class="modal-head"><div><p class="eyebrow">ONE-CLICK ONBOARDING</p><h2>Connect a new user</h2><p>One form creates the protected profile, assigns a dedicated number, and connects its voice webhook.</p></div><button type="button" class="close" data-close="quickUserDialog">×</button></div>
+        <div class="quick-flow"><span><i>1</i> Identity</span><span><i>2</i> Mac access</span><span><i>3</i> Personal number</span></div>
+        <div class="form-grid">
+          <label><span>Name</span><input id="quickUserName" required maxlength="100" placeholder="Alice Johnson" /></label>
+          <label><span>Profile ID</span><input id="quickUserId" required pattern="[a-z0-9_-]{2,40}" placeholder="alice" /></label>
+          <label><span>Approved calling number</span><input id="quickUserCaller" required pattern="\+[1-9][0-9]{7,14}" placeholder="+13125550101" /><small>Only this exact caller can use the agent.</small></label>
+          <label><span>Preferred US area code</span><input id="quickAreaCode" required inputmode="numeric" pattern="[0-9]{3}" maxlength="3" placeholder="312" /><small>An unused owned number is reused before buying one.</small></label>
+          <label class="wide quick-workspace"><span>Workspace on this Mac</span><div><input id="quickWorkspace" required placeholder="/Users/alice/Documents" /><button id="quickChooseWorkspace" type="button" class="secondary">Choose folder</button></div><small>Tasks cannot access files outside this folder.</small></label>
+          <label><span>Spoken PIN</span><input id="quickUserPin" required type="password" inputmode="numeric" pattern="[0-9]{4,12}" placeholder="4–12 digits" /></label>
+          <label><span>AI model</span><select id="quickUserModel"><option value="gpt-5-nano">GPT-5 nano · cheapest</option><option value="gpt-5.4-nano" selected>GPT-5.4 nano · recommended</option><option value="gpt-5.4-mini">GPT-5.4 mini · stronger</option></select></label>
+          <label><span>Completion notification</span><select id="quickUserNotify"><option value="none">Only when requested</option><option value="sms">SMS after every task</option><option value="email">Email after every task</option></select></label>
+          <label><span>Email or SMS destination</span><input id="quickUserNotifyTo" placeholder="alice@example.com" /></label>
+        </div>
+        <label class="quick-purchase-consent"><input id="quickPurchaseConsent" type="checkbox" required /><span><b>Approve dedicated number setup.</b> CallPilot will reuse a free owned number when possible; otherwise this click purchases one from your Twilio account and provider charges begin immediately.</span></label>
+        <div id="quickUserProgress" class="quick-progress" hidden><i></i><span>Finding the lowest-cost available number…</span></div>
+        <p id="quickUserError" class="form-error"></p>
+        <div class="modal-actions"><button type="button" class="secondary" data-close="quickUserDialog">Cancel</button><button id="quickUserSubmit" class="primary" type="submit">Create user & connect number</button></div>
+      </div>
+      <section id="quickUserSuccess" class="quick-success" hidden><span class="success-mark">✓</span><p class="eyebrow">READY FOR A CALL</p><h2 id="quickSuccessTitle">Personal agent connected</h2><p id="quickSuccessMessage"></p><strong id="quickSuccessNumber"></strong><div><button id="quickCopyNumber" type="button" class="secondary">Copy number</button><button id="quickUserDone" type="button" class="primary">Done</button></div></section>
+    </form>
+  </dialog>
+  <dialog id="userDialog" class="modal">
+    <form id="userForm" method="dialog">
+      <div class="modal-head"><div><p class="eyebrow">PERSONAL AGENT</p><h2 id="userFormTitle">Add user</h2></div><button type="button" class="close" data-close="userDialog">×</button></div>
+      <input type="hidden" id="editUserId" />
+      <div class="form-grid">
+        <label><span>Name</span><input id="userName" required maxlength="100" placeholder="Alice Johnson" /></label>
+        <label><span>User ID</span><input id="userId" required pattern="[a-z0-9_-]{2,40}" placeholder="alice" /></label>
+        <label class="wide"><span>Approved caller numbers</span><input id="userCallers" required placeholder="+13125550101, +13125550102" /><small>Exact E.164 numbers, separated by commas.</small></label>
+        <label class="wide"><span>Local workspace</span><input id="userWorkspace" required placeholder="/Users/alice/Documents" /></label>
+        <label><span>Voice PIN</span><input id="userPin" type="password" inputmode="numeric" pattern="[0-9]{4,12}" placeholder="4–12 digits" /><small id="pinHelp">Required for new users.</small></label>
+        <label><span>AI model</span><select id="userModel"><option value="gpt-5-nano">GPT-5 nano · cheapest</option><option value="gpt-5.4-nano" selected>GPT-5.4 nano · recommended</option><option value="gpt-5.4-mini">GPT-5.4 mini · stronger</option></select></label>
+        <label><span>Notification</span><select id="userNotify"><option value="none">None</option><option value="email">Email</option><option value="sms">SMS</option></select></label>
+        <label><span>Destination</span><input id="userNotifyTo" placeholder="alice@example.com" /></label>
+        <label class="toggle wide"><input id="userEnabled" type="checkbox" checked /><span>Allow this user to receive calls and run tasks</span></label>
+      </div>
+      <div class="modal-actions"><button type="button" class="secondary" data-close="userDialog">Cancel</button><button class="primary" type="submit">Save user</button></div>
+    </form>
+  </dialog>
+  <dialog id="numberDialog" class="modal number-modal">
+    <div class="modal-head"><div><p class="eyebrow">TWILIO INVENTORY</p><h2>Assign a personal number</h2><p id="numberUser"></p></div><button type="button" class="close" data-close="numberDialog">×</button></div>
+    <form id="numberSearch" class="number-search"><label><span>US area code</span><input id="areaCode" inputmode="numeric" maxlength="3" placeholder="312" /></label><button class="primary">Search numbers</button></form>
+    <div class="owned-heading"><p class="eyebrow">ALREADY OWNED</p><span>Assign without purchasing</span></div>
+    <div id="ownedNumbers" class="number-results"></div>
+    <div class="owned-heading"><p class="eyebrow">AVAILABLE TO BUY</p><span>Provider charges apply</span></div>
+    <div id="numberResults" class="number-results"><div class="empty"><p>Search an area code to see available voice numbers.</p></div></div>
+  </dialog>
+  <dialog id="purchaseDialog" class="modal confirm-modal">
+    <div class="modal-head"><div><p class="eyebrow">PAID ACTION</p><h2>Confirm number purchase</h2></div><button type="button" class="close" data-close="purchaseDialog">×</button></div>
+    <p>You are about to purchase <strong id="purchaseNumber"></strong> from Twilio and assign it to <strong id="purchaseUser"></strong>. Provider charges begin immediately.</p>
+    <label><span>Type PURCHASE to continue</span><input id="purchaseConfirm" autocomplete="off" placeholder="PURCHASE" /></label>
+    <div class="modal-actions"><button type="button" class="secondary" data-close="purchaseDialog">Cancel</button><button id="purchaseButton" class="danger" disabled>Purchase number</button></div>
+  </dialog>
+  <dialog id="onboardingDialog" class="onboarding-modal">
+    <form id="onboardingForm">
+      <div class="onboarding-side">
+        <div class="onboarding-logo"><span class="brandmark"><i></i><i></i><i></i></span><div><strong>CallPilot</strong><small>MAC SETUP</small></div></div>
+        <div class="setup-progress"><button type="button" data-onboarding-step="0" class="active"><i>1</i><span>Welcome<small>How the app works</small></span></button><button type="button" data-onboarding-step="1"><i>2</i><span>Connect<small>Enroll this Mac</small></span></button><button type="button" data-onboarding-step="2"><i>3</i><span>Owner<small>Caller, PIN & files</small></span></button><button type="button" data-onboarding-step="3"><i>4</i><span>Mac access<small>Permissions & startup</small></span></button><button type="button" data-onboarding-step="4"><i>5</i><span>Finish<small>Claim the number</small></span></button></div>
+        <div class="onboarding-private"><b>Encrypted locally</b><p>API credentials are protected with macOS secure storage and never shown in the dashboard.</p></div>
+      </div>
+      <div class="onboarding-main">
+        <button id="closeOnboarding" type="button" class="onboarding-close" aria-label="Close">×</button>
+        <section class="onboarding-panel active" data-panel="0"><p class="eyebrow">WELCOME TO CALLPILOT</p><h2>Give your Mac a private phone line.</h2><p class="onboarding-lead">Call from anywhere, say the outcome, approve sensitive actions, and let this Mac complete the work locally.</p><div class="onboarding-benefits"><article><b>01</b><div><strong>Runs on this Mac</strong><p>Files and actions stay under your macOS account.</p></div></article><article><b>02</b><div><strong>Protected by caller + PIN</strong><p>Unknown numbers and unassigned phone lines are rejected.</p></div></article><article><b>03</b><div><strong>You approve side effects</strong><p>Email, app control, file changes, and power actions require confirmation.</p></div></article></div><label class="legal-check"><input id="legalAcknowledge" type="checkbox" required /><span>I understand voice transcription can make mistakes and call/transcription laws vary by location.</span></label></section>
+        <section class="onboarding-panel" data-panel="1"><p class="eyebrow">CONNECT THIS MAC</p><h2>One invitation. No provider keys.</h2><p class="onboarding-lead">The managed service securely supplies the personal number, phone routing, transcription, and AI access. Your friend never receives the owner’s Twilio or OpenAI credentials.</p><div class="wizard-grid"><label class="wide"><span>Installation invitation code</span><input id="setupEnrollmentCode" type="password" autocomplete="off" placeholder="Enter the code supplied by the CallPilot owner" /><small>The code authorizes one installation to claim a number from the shared account.</small></label><label class="wide"><span>CallPilot service</span><input id="setupControlPlaneUrl" type="url" value="https://voice.gitpixelpush.com" /></label><label><span>Reasoning model</span><select id="setupOpenAIModel"><option value="gpt-5-nano">GPT-5 nano · cheapest</option><option value="gpt-5.4-nano" selected>GPT-5.4 nano · recommended</option><option value="gpt-5.4-mini">GPT-5.4 mini · strongest</option></select></label><label><span>Connection</span><select id="setupPhoneMode"><option value="managed" selected>Managed personal number</option><option value="twilio-media">Self-hosted Twilio Media Streams</option><option value="twilio-relay">Self-hosted ConversationRelay</option><option value="browser">Browser only · no phone</option></select></label><details id="selfHostedFields" class="wide"><summary>Advanced: use separate provider accounts</summary><div class="wizard-grid inner"><label class="wide"><span>OpenAI API key</span><input id="setupOpenAIKey" type="password" autocomplete="off" placeholder="sk-…" /></label><label><span>Twilio Account SID</span><input id="setupTwilioSid" autocomplete="off" placeholder="AC…" /></label><label><span>Twilio auth token</span><input id="setupTwilioToken" type="password" autocomplete="off" /></label><label class="wide"><span>Stable public tunnel URL</span><input id="setupPublicUrl" type="url" placeholder="https://voice.example.com" /></label><label class="wide"><span>Cloudflare Tunnel token</span><input id="setupTunnelToken" type="password" autocomplete="off" /></label></div></details><details class="wide"><summary>Optional Google connection credentials</summary><div class="wizard-grid inner"><label><span>Google client ID</span><input id="setupGoogleId" /></label><label><span>Google client secret</span><input id="setupGoogleSecret" type="password" /></label></div></details></div></section>
+        <section class="onboarding-panel" data-panel="2"><p class="eyebrow">OWNER PROFILE</p><h2>Choose who can call and what they can access.</h2><p class="onboarding-lead">The final setup click creates this protected profile and connects a dedicated Twilio number automatically.</p><div class="wizard-grid"><label><span>Your name</span><input id="setupOwnerName" maxlength="100" placeholder="Alex Johnson" /></label><label><span>Profile ID</span><input id="setupOwnerId" pattern="[a-z0-9_-]{2,40}" placeholder="alex" /></label><label><span>Your calling number</span><input id="setupCaller" placeholder="+13125550101" /><small>Exact E.164 format, including country code.</small></label><label id="setupAreaCodeField"><span>Preferred US area code</span><input id="setupAreaCode" inputmode="numeric" pattern="[0-9]{3}" maxlength="3" placeholder="312" /><small>An unused owned number is reused first.</small></label><label><span>Spoken PIN</span><input id="setupPin" type="password" inputmode="numeric" pattern="[0-9]{4,12}" placeholder="4–12 digits" /></label><label><span>Completion notifications</span><select id="setupNotify"><option value="none">Only when requested</option><option value="sms">SMS after every task</option><option value="email">Email after every task</option></select></label><label class="wide workspace-picker"><span>Allowed workspace</span><div><input id="setupWorkspace" placeholder="/Users/alex" /><button id="chooseWorkspace" type="button" class="secondary">Choose folder</button></div><small>CallPilot cannot use files outside this folder.</small></label><label class="wide"><span>Email or SMS destination</span><input id="setupNotifyTo" placeholder="alex@example.com" /></label><label id="setupPurchaseField" class="wide setup-purchase-consent"><input id="setupPurchaseConsent" type="checkbox" /><span>I approve assigning an unused owned number or purchasing one from my Twilio account if needed. Provider charges may begin immediately.</span></label></div></section>
+        <section class="onboarding-panel" data-panel="3"><p class="eyebrow">MAC ACCESS</p><h2>Approve only what you want CallPilot to control.</h2><p class="onboarding-lead">macOS always requires these approvals locally; the app cannot bypass them.</p><div class="permission-wizard"><article><div><b>Accessibility</b><p>Typing, clicking, brightness, apps, and lock controls.</p></div><button type="button" class="secondary" data-permission="accessibility">Open Settings</button></article><article><div><b>Screen Recording</b><p>Only needed for unfamiliar visual interfaces and render checks.</p></div><button type="button" class="secondary" data-permission="screenRecording">Open Settings</button></article><article><div><b>Full Disk Access</b><p>Only needed if the selected workspace requires protected folders.</p></div><button type="button" class="secondary" data-permission="fullDisk">Open Settings</button></article></div><label class="legal-check launch-check"><input id="setupLaunchAtLogin" type="checkbox" checked /><span>Keep CallPilot running in the menu bar and launch it when I sign in.</span></label></section>
+        <section class="onboarding-panel" data-panel="4"><p class="eyebrow">READY TO INSTALL</p><h2>Your private agent is ready to connect.</h2><p class="onboarding-lead">One final click enrolls this Mac, claims its dedicated number, encrypts its device credential, creates the owner profile, and restarts CallPilot.</p><div id="setupReview" class="setup-review"></div><div class="restart-note"><b>After restart</b><p>Call the displayed personal number, authenticate with the spoken PIN, and ask for a simple read-only task first.</p></div></section>
+        <div class="onboarding-actions"><button id="onboardingBack" type="button" class="secondary" disabled>Back</button><span id="onboardingError"></span><button id="onboardingNext" type="button" class="primary">Continue</button></div>
+      </div>
+    </form>
+  </dialog>
+  <div id="toast"></div>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

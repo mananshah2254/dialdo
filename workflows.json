@@ -1,0 +1,36 @@
+{
+  "workspace_git_status": {
+    "command": ["git", "status", "--short"],
+    "cwd": ".",
+    "timeoutMs": 10000
+  },
+  "workspace_tests": {
+    "command": ["npm", "test"],
+    "cwd": ".",
+    "timeoutMs": 120000
+  },
+  "morning_setup": {
+    "aliases": ["morning setup", "morning routine", "start my workday", "workday setup"],
+    "steps": [
+      { "tool": "open_application", "input": { "name": "Calendar" }, "continueOnError": true },
+      { "tool": "open_application", "input": { "name": "Slack" }, "continueOnError": true },
+      { "tool": "open_application", "input": { "name": "Microsoft Outlook" }, "continueOnError": true },
+      { "tool": "open_web_page", "input": { "url": "https://calendar.google.com" }, "continueOnError": true },
+      { "tool": "open_web_page", "input": { "url": "https://mail.google.com" }, "continueOnError": true },
+      { "tool": "open_web_page", "input": { "url": "https://github.com" }, "continueOnError": true },
+      { "tool": "run_command", "input": { "command": "git", "arguments": ["pull", "--ff-only"], "cwd": ".", "timeoutMs": 120000 }, "continueOnError": true },
+      { "tool": "open_item", "input": { "target": "https://open.spotify.com/search/focus%20playlist", "application": "Spotify" }, "continueOnError": true }
+    ]
+  },
+  "evening_mode": {
+    "aliases": ["evening mode", "time to relax", "relax mode", "end my workday"],
+    "steps": [
+      { "tool": "macos_system_control", "input": { "action": "quit_application", "application": "Slack" }, "continueOnError": true },
+      { "tool": "macos_system_control", "input": { "action": "quit_application", "application": "Microsoft Teams" }, "continueOnError": true },
+      { "tool": "macos_system_control", "input": { "action": "quit_application", "application": "Microsoft Excel" }, "continueOnError": true },
+      { "tool": "macos_system_control", "input": { "action": "set_brightness", "value": 20 }, "continueOnError": true },
+      { "tool": "open_web_page", "input": { "url": "https://mail.google.com" }, "continueOnError": true },
+      { "tool": "play_youtube", "input": { "query": "relaxing ambient music" }, "continueOnError": true }
+    ]
+  }
+}

@@ -1,0 +1,91 @@
+import { describe, expect, it } from "vitest";
+import { wantsFirstYoutubeResult } from "../src/agent.js";
+import { conciseSpeech, parseBulkOpenRequest, parseConditionalStatusCheck, parseEmergencyLockdown, parseGoalAdvance, parseGoalDefinition, parsePdfSummaryRequest, parseWorkflowRequest, parseYoutubePlayRequest } from "../src/agent.js";
+import { actionFingerprint, describeAction } from "../src/orchestrator.js";
+import { responseText } from "../src/openai.js";
+import { ToolRegistry } from "../src/plugins/registry.js";
+import { visualActionFingerprint } from "../src/plugins/visual-computer.js";
+
+describe("planner loop safety", () => {
+  it("recognizes requests to play the first YouTube result", () => {
+    expect(wantsFirstYoutubeResult("Go to YouTube, search for football streams, and play the first stream")).toBe(true);
+    expect(parseYoutubePlayRequest("Go to YouTube, search for football streams, and play the first stream")).toBe("football streams");
+    expect(wantsFirstYoutubeResult("Search YouTube for football streams")).toBe(false);
+  });
+  it("treats reworded YouTube searches as the same action", () => {
+    const first = actionFingerprint({ name: "web_search", input: { service: "youtube", query: "YouTube football streams live" } });
+    const repeated = actionFingerprint({ name: "web_search", input: { service: "youtube", query: "football streams site:youtube.com" } });
+    expect(first).toBe(repeated);
+  });
+  it("makes side effects clear without exposing tool names", () => {
+    expect(describeAction("send_email", { to: "boss@example.com" })).toBe("send an email to boss@example.com");
+    expect(describeAction("play_youtube", { query: "football streams" })).toContain("first YouTube result");
+  });
+  it("caps spoken replies and removes markdown", () => {
+    const speech = conciseSpeech("**Done.** " + Array.from({ length: 40 }, (_, index) => `word${index}`).join(" "));
+    expect(speech).not.toContain("*"); expect(speech.split(" ").length).toBeLessThanOrEqual(22);
+  });
+  it("routes bulk PDF requests without guessing filenames", () => {
+    expect(parseBulkOpenRequest("Open three PDFs from my Downloads folder")).toEqual({ folder: "~/Downloads", extension: "pdf", count: 3, sort: "newest" });
+    expect(parseBulkOpenRequest("Open the first 3 PDF files on the desktop")).toEqual({ folder: "~/Desktop", extension: "pdf", count: 3, sort: "name" });
+    expect(parseBulkOpenRequest("Open three PDFs from Downloads and summarize them")).toBeUndefined();
+  });
+  it("routes a known PDF summary as one non-overwriting semantic action", () => {
+    expect(parsePdfSummaryRequest("Open Ead.pdf from Downloads, read it, and create a new text file on my Desktop with a short summary")).toEqual({
+      source: "~/Downloads/Ead.pdf", fileType: "pdf", style: "short", avoidOverwrite: true, openSource: true, openOutput: false
+    });
+    expect(parsePdfSummaryRequest("Read the newest PDF in Downloads and save a three bullet summary as a text file on Desktop")).toMatchObject({
+      source: "~/Downloads", fileType: "pdf", style: "three_bullets", avoidOverwrite: true
+    });
+    expect(parsePdfSummaryRequest("Open a PDF and create a Desktop summary")).toBeUndefined();
+  });
+  it("routes urgent compound actions atomically", () => {
+    expect(parseEmergencyLockdown("I left my computer unlocked. Close all apps, clear browser history, and lock it immediately.")).toBe(true);
+    expect(parseEmergencyLockdown("Lock the screen")).toBe(false);
+    expect(parseConditionalStatusCheck("Check if my Blender render is finished. If it is, shut down; otherwise text me a screenshot.")).toMatchObject({ application: "Blender", ifComplete: "shutdown" });
+    expect(parseConditionalStatusCheck("Check my render status")).toBeUndefined();
+  });
+  it("recognizes natural workflow aliases", () => {
+    expect(parseWorkflowRequest("Run my morning setup")).toBe("morning_setup");
+    expect(parseWorkflowRequest("Time to relax")).toBe("evening_mode");
+  });
+  it("reads generated text from raw Responses API message content", () => {
+    expect(responseText({ output: [{ type: "message", content: [{ type: "output_text", text: "finished" }] }] })).toBe("finished");
+  });
+  it("turns an inferred outcome into an observable plan and a valid first action", () => {
+    const tools = new ToolRegistry();
+    tools.register({ name: "inspect", description: "test", risk: "read", inputSchema: { type: "object" }, execute: async () => ({ ok: true, summary: "inspected" }) });
+    const decision = parseGoalDefinition({
+      objective: "Find the current report and deliver a short summary",
+      successCriteria: ["The intended report is identified", "A short summary is delivered"],
+      assumptions: ["Use the newest unambiguous report"],
+      strategy: ["Locate the report", "Summarize and deliver it"], clarification: null,
+      firstAction: { name: "inspect", argumentsJson: "{\"folder\":\"Downloads\"}" }
+    }, tools);
+    expect(decision.goalPlan?.successCriteria).toHaveLength(2);
+    expect(decision.goalPlan?.strategy).toEqual(["Locate the report", "Summarize and deliver it"]);
+    expect(decision.toolCall).toEqual({ name: "inspect", arguments: { folder: "Downloads" } });
+  });
+  it("turns evidence-based criterion assessments into one distinct next action", () => {
+    const tools = new ToolRegistry();
+    tools.register({ name: "recover", description: "test", risk: "read", inputSchema: { type: "object" }, execute: async () => ({ ok: true, summary: "recovered" }) });
+    const decision = parseGoalAdvance({
+      assessments: [
+        { criterion: "The source is identified", status: "met", evidence: "Search returned /Downloads/Report.pdf" },
+        { criterion: "A summary is saved", status: "unmet", evidence: "No output file exists yet" }
+      ],
+      done: false,
+      speech: "I found it and am creating the summary.",
+      nextAction: { name: "recover", argumentsJson: "{\"path\":\"/Downloads/Report.pdf\"}" }
+    }, tools);
+    expect(decision.done).toBe(false);
+    expect(decision.criterionProgress?.map((item) => item.status)).toEqual(["met", "unmet"]);
+    expect(decision.toolCall).toEqual({ name: "recover", arguments: { path: "/Downloads/Report.pdf" } });
+  });
+  it("normalizes nearby visual clicks for loop detection while preserving distinct targets", () => {
+    const first = visualActionFingerprint({ action: "click", x: 501, y: 399, text: null, key: null, modifiers: null });
+    const nearby = visualActionFingerprint({ action: "click", x: 504, y: 405, text: null, key: null, modifiers: null });
+    const distinct = visualActionFingerprint({ action: "click", x: 700, y: 405, text: null, key: null, modifiers: null });
+    expect(first).toBe(nearby); expect(distinct).not.toBe(first);
+  });
+});
