@@ -31,6 +31,8 @@ import type { UserProfile } from "./types.js";
 
 export type DesktopRuntime = {
   state(): Record<string, unknown>;
+  permissionState?(): Promise<Record<string, boolean | null | string>>;
+  requestPermission?(pane: string): Promise<Record<string, boolean | null | string>>;
   saveSettings(input: Record<string, unknown>): Promise<void>;
   chooseDirectory(): Promise<string | undefined>;
   setLaunchAtLogin(enabled: boolean): void;
@@ -190,16 +192,18 @@ export async function createApp(appConfig: AppConfig = config, desktopRuntime?: 
     res.json({ ok: true }); setTimeout(() => desktopRuntime.restart(), 200);
   });
   app.get("/api/permissions", async (_req, res) => {
+    const desktopPermissions = await desktopRuntime?.permissionState?.();
     let accessibility = false;
-    try { accessibility = (await execFileAsync("osascript", ["-e", "tell application \"System Events\" to get UI elements enabled"], { timeout: 2_000 })).stdout.trim() === "true"; } catch { /* unavailable or awaiting local approval */ }
+    if (typeof desktopPermissions?.accessibility === "boolean") accessibility = desktopPermissions.accessibility;
+    else try { accessibility = (await execFileAsync("osascript", ["-e", "tell application \"System Events\" to get UI elements enabled"], { timeout: 2_000 })).stdout.trim() === "true"; } catch { /* unavailable or awaiting local approval */ }
     const readable = async (target: string) => { try { await access(target, constants.R_OK | constants.W_OK); return true; } catch { return false; } };
     res.json({
       accessibility,
       downloads: await readable(path.join(process.env.HOME ?? "", "Downloads")),
       desktop: await readable(path.join(process.env.HOME ?? "", "Desktop")),
-      automation: accessibility,
-      appManagement: null,
-      screenRecording: null,
+      automation: desktopPermissions?.automation ?? null,
+      appManagement: desktopPermissions?.appManagement ?? null,
+      screenRecording: desktopPermissions?.screenRecording ?? null,
       nodeExecutable: process.execPath
     });
   });
@@ -214,8 +218,12 @@ export async function createApp(appConfig: AppConfig = config, desktopRuntime?: 
         screenRecording: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
       };
       if (!urls[pane]) return res.status(400).json({ error: "Unknown permission pane." });
+      if (desktopRuntime?.requestPermission) {
+        const result = await desktopRuntime.requestPermission(pane);
+        return res.json({ ok: true, pane, executable: process.execPath, ...result });
+      }
       await execFileAsync("open", [urls[pane]]);
-      res.json({ ok: true, pane, executable: process.execPath });
+      res.json({ ok: true, pane, executable: process.execPath, openedSettings: true });
     } catch (error) { next(error); }
   });
   app.post("/api/users", async (req, res, next) => {

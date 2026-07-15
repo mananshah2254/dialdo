@@ -28,9 +28,11 @@ describe("macOS desktop distribution", () => {
   });
 
   it("provides loopback-only guided settings and folder chooser endpoints", async () => {
-    const dataDir = await mkdtemp(path.join(os.tmpdir(), "callpilot-desktop-")); created.push(dataDir); let saved: Record<string, unknown> | undefined; let launchAtLogin = false;
+    const dataDir = await mkdtemp(path.join(os.tmpdir(), "callpilot-desktop-")); created.push(dataDir); let saved: Record<string, unknown> | undefined; let launchAtLogin = false; let requestedPermission: string | undefined;
     const runtime: DesktopRuntime = {
       state: () => ({ isDesktopApp: true, onboardingComplete: false }),
+      permissionState: async () => ({ accessibility: false, automation: null, appManagement: null, screenRecording: false }),
+      requestPermission: async (pane) => { requestedPermission = pane; return { screenRecording: pane === "screenRecording", openedSettings: false }; },
       saveSettings: async (input) => { saved = input; }, chooseDirectory: async () => "/Users/Test", setLaunchAtLogin: (enabled) => { launchAtLogin = enabled; }, restart: () => undefined
     };
     const createdApp = await createApp({ ...config, dataDir, openai: { ...config.openai, apiKey: undefined } }, runtime);
@@ -38,6 +40,8 @@ describe("macOS desktop distribution", () => {
     try {
       const state = await fetch(`http://127.0.0.1:${port}/api/state`).then((response) => response.json()) as { desktop: { isDesktopApp: boolean } }; expect(state.desktop.isDesktopApp).toBe(true);
       const folder = await fetch(`http://127.0.0.1:${port}/api/desktop/choose-directory`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((response) => response.json()) as { path: string }; expect(folder.path).toBe("/Users/Test");
+      const permissions = await fetch(`http://127.0.0.1:${port}/api/permissions`).then((response) => response.json()) as { accessibility: boolean; screenRecording: boolean }; expect(permissions).toMatchObject({ accessibility: false, screenRecording: false });
+      const requested = await fetch(`http://127.0.0.1:${port}/api/permissions/open`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pane: "screenRecording" }) }).then((response) => response.json()) as { screenRecording: boolean }; expect(requested.screenRecording).toBe(true); expect(requestedPermission).toBe("screenRecording");
       const response = await fetch(`http://127.0.0.1:${port}/api/desktop/settings`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ onboardingComplete: true, openaiApiKey: "sk-test", openaiModel: "gpt-5.4-nano", twilioAccountSid: "", twilioAuthToken: "", publicBaseUrl: "", cloudflareTunnelToken: "", phoneMode: "browser", speechProvider: "openai", googleClientId: "", googleClientSecret: "", launchAtLogin: true }) });
       expect(response.ok).toBe(true); expect(saved).toMatchObject({ onboardingComplete: true, phoneMode: "browser" }); expect(launchAtLogin).toBe(true);
     } finally { await new Promise<void>((resolve) => createdApp.server.close(() => resolve())); createdApp.store.close(); }

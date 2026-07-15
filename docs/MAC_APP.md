@@ -13,7 +13,7 @@ CallPilot has separate installers for Apple Silicon and Intel Macs running macOS
 4. In **System Settings → Privacy & Security**, grant CallPilot only the permissions needed for the enabled tools:
    - Accessibility for keyboard, mouse, app, brightness, and volume control.
    - App Management so CallPilot can open and manage supported applications during an approved task.
-   - Automation when macOS asks to control Finder, browsers, Mail, or other apps.
+   - Automation when macOS asks to control Finder, browsers, Mail, or other apps. The onboarding button sends a harmless Finder request first so CallPilot appears in this pane.
    - Screen Recording for screenshot-guided tasks and render checks.
    - Full Disk Access only when the selected workflow must reach protected folders. Prefer a normal workspace without it.
 5. Finish setup. CallPilot restarts and remains in the menu bar. Launch at Login is enabled automatically so remote calls work after the next login.
@@ -32,7 +32,7 @@ Open **Users & numbers → Onboard user**. The local administrator supplies the 
 
 Provisioning is serialized so two clicks cannot race for one number. Each submission has an idempotency identifier, so retrying after a lost response returns the completed profile instead of buying another number. If the local profile cannot be stored after a new purchase, CallPilot attempts to release that just-purchased number.
 
-Computer permissions are granted once to the CallPilot app on each Mac, not separately per profile. Each permission button opens the exact macOS Settings pane, but Apple requires a person physically at that Mac to approve it. For truly separate users controlling their own computers, install CallPilot on each Mac and run the owner setup there; do not point multiple remote computers at one local agent instance.
+Computer permissions are granted once to the CallPilot app on each Mac, not separately per profile. Accessibility uses Apple's native trust request, and Screen Recording performs a minimal capture preflight so macOS registers CallPilot before showing the Settings pane. Apple still requires a person physically at that Mac to approve these permissions and the app may need to restart afterward. App Management is not a general app-control permission—it protects updating or deleting installed app bundles—so normal CallPilot setup uses Accessibility and Automation instead. For truly separate users controlling their own computers, install CallPilot on each Mac and run the owner setup there; do not point multiple remote computers at one local agent instance.
 
 ## Shared service and self-hosted mode
 

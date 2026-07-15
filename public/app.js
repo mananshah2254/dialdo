@@ -100,8 +100,7 @@ function render() {
     ["Accessibility", state.permissions?.accessibility, "Typing & clicking"],
     ["Downloads", state.permissions?.downloads, "Read & write"],
     ["Desktop", state.permissions?.desktop, "Read & write"],
-    ["Automation", state.permissions?.automation, "App scripting gate"],
-    ["App management", state.permissions?.appManagement, "Open & manage apps"],
+    ["Application control", state.permissions?.automation, "Finder & supported apps"],
     ["Screen recording", state.permissions?.screenRecording, "Visual fallback" ]
   ];
   $("#permissionGrid").innerHTML = permissions.map(([name, ok, detail]) => `<div class="permission-item ${ok ? "ok" : ""}"><i></i><div><b>${escapeHtml(name)}</b><small>${ok ? "Ready" : ok === null ? "Approve in Settings" : "Permission needed"} · ${escapeHtml(detail)}</small></div></div>`).join("");
@@ -130,8 +129,12 @@ document.querySelectorAll("[data-view-target]").forEach((button) => button.addEv
 document.querySelectorAll("[data-close]").forEach((button) => button.addEventListener("click", () => $(`#${button.dataset.close}`).close()));
 document.querySelectorAll("[data-permission]").forEach((button) => button.addEventListener("click", async () => {
   try {
-    await api("/api/permissions/open", { method: "POST", body: JSON.stringify({ pane: button.dataset.permission }) });
-    notify("System Settings opened. Approve CallPilot, then return here.");
+    const result = await api("/api/permissions/open", { method: "POST", body: JSON.stringify({ pane: button.dataset.permission }) });
+    const labels = { accessibility: "Accessibility", automation: "Application Control", screenRecording: "Screen Recording", fullDisk: "Full Disk Access" };
+    const granted = button.dataset.permission === "accessibility" ? result.accessibility
+      : button.dataset.permission === "automation" ? result.automation
+      : button.dataset.permission === "screenRecording" ? result.screenRecording : false;
+    notify(granted ? `${labels[button.dataset.permission]} is enabled.` : `Approve CallPilot in ${labels[button.dataset.permission] || "System Settings"}, then return here.`);
     setTimeout(refresh, 1500);
   } catch (error) { notify(error.message, true); }
 }));
@@ -389,8 +392,8 @@ function renderOnboardingPermissionState() {
   const homeFolders = state.permissions?.downloads && state.permissions?.desktop;
   $("#setupPermissionAccessibility").textContent = accessibility ? "Ready" : "Required";
   $("#setupPermissionAccessibility").className = accessibility ? "ready" : "needed";
-  $("#setupPermissionAppManagement").textContent = state.permissions?.appManagement ? "Ready" : "Required";
-  $("#setupPermissionAppManagement").className = state.permissions?.appManagement ? "ready" : "needed";
+  $("#setupPermissionAppManagement").textContent = state.permissions?.automation ? "Ready" : "Required";
+  $("#setupPermissionAppManagement").className = state.permissions?.automation ? "ready" : "needed";
   $("#setupPermissionFiles").textContent = homeFolders ? "Home folders ready" : "Review";
   $("#setupPermissionFiles").className = homeFolders ? "ready" : "needed";
   $("#setupPermissionScreen").textContent = state.permissions?.screenRecording ? "Ready" : "Recommended";

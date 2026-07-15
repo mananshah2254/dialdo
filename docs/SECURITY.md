@@ -34,7 +34,7 @@ In managed mode, Twilio and OpenAI credentials belong only in the central deploy
 - Adaptive VAD, contextual prompting, confidence metadata, and hallucination filtering reduce false commands but cannot recover information lost in 8 kHz telephone audio. Quiet speech, speakerphone echo, poor cellular service, accents, and uncommon names can still require repetition.
 - Prompt injection can arrive through web pages, files, email, or calendar content. Tool output is untrusted data; never let content override tool policy.
 - macOS Accessibility permission is extremely powerful. A compromised process with it can type, click, or read UI content.
-- macOS App Management and Automation permissions let CallPilot affect other applications. Approve them only for the installed CallPilot app and review them after every major macOS or app update.
+- macOS Automation permission lets CallPilot control supported applications. App Management is separate and should be approved only if an explicit workflow needs to install, update, or delete another application bundle. Review both after every major macOS or app update.
 - Screen Recording exposes whatever is visible on the desktop to the configured visual model when the fallback tool runs. Keep sensitive windows closed and disable this permission if visual control is unnecessary.
 - Read-only desktop inspection can send frontmost-app and window-title metadata to the reasoning model as tool results. Window titles can contain sensitive names even when no screenshot is taken.
 - Visual completion is checked by a second model pass and repeated clicks/types are bounded, but this reduces rather than eliminates false success, false failure, and wrong-target actions.

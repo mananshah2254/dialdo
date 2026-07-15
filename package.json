@@ -93,6 +93,7 @@
       "extendInfo": {
         "NSMicrophoneUsageDescription": "CallPilot uses the microphone only for the local voice simulator.",
         "NSAppleEventsUsageDescription": "CallPilot controls approved applications to complete voice-authorized tasks.",
+        "NSAppBundlesUsageDescription": "CallPilot accesses an application bundle only when the user explicitly asks it to install or update that application.",
         "NSScreenCaptureUsageDescription": "CallPilot captures the screen only for requested visual tasks and render-status checks."
       },
       "target": ["dmg", "zip"]

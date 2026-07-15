@@ -12,7 +12,7 @@ For more than one Mac, deploy the central service from `Dockerfile.control-plane
 4. Set `PUBLIC_BASE_URL`, Twilio credentials, and `PHONE_MODE=twilio-media`. Run `npm run doctor`.
 5. In the dashboard, use **Users & numbers → Onboard user** for the guarded one-form path. It reuses an unassigned owned number before purchasing, configures the webhook, and creates the profile atomically. Terminal-only deployments may use `npm run users -- add` and `npm run provision:twilio -- --user=<id>`; purchasing requires the explicit `--purchase` flag.
 6. Build and test with `npm run check`. On macOS, run `npm run install:service` to install the per-user LaunchAgent.
-7. In the local dashboard's Setup view, grant CallPilot Accessibility, App Management, and Automation for supported app control, Full Disk Access only when the user's chosen workspace requires it, and Screen Recording only for screenshot-guided visual control. Restart the service after changing permissions.
+7. In the local dashboard's Setup view, grant CallPilot Accessibility and Automation for supported app control, Full Disk Access only when the user's chosen workspace requires it, and Screen Recording only for screenshot-guided visual control. App Management is only relevant if a requested workflow installs, updates, or deletes another application bundle. Restart CallPilot after changing Screen Recording permission.
 8. Configure provider spend alerts, call-duration limits, and an operational contact.
 9. Edit `workflows.json` so morning/evening app names, websites, repository directory, and media links match the owner. Defaults are examples and continue past missing optional apps.
 

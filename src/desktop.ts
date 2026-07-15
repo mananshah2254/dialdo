@@ -5,7 +5,7 @@ import { access, copyFile, cp, mkdir, readFile, writeFile } from "node:fs/promis
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { app, BrowserWindow, Menu, Tray, dialog, nativeImage, nativeTheme, safeStorage, shell } from "electron";
+import { app, BrowserWindow, Menu, Tray, desktopCapturer, dialog, nativeImage, nativeTheme, safeStorage, shell, systemPreferences } from "electron";
 import { parse as parseEnvironment } from "dotenv";
 import { defaultDesktopSettings, desktopEnvironment, desktopSettingsFromEnvironment, publicDesktopSettings, type DesktopSettings } from "./desktop-config.js";
 import type { DesktopRuntime } from "./server.js";
@@ -27,6 +27,66 @@ let tunnelRunning = false;
 let tunnelRetry: NodeJS.Timeout | undefined;
 let legacyStoppedByApp = false;
 let managedRelay: { start(): void; stop(): void; connected: boolean } | undefined;
+let automationPermission: boolean | null = null;
+
+const permissionUrls: Record<string, string> = {
+  accessibility: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+  fullDisk: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles",
+  automation: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation",
+  appManagement: "x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles",
+  screenRecording: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+};
+
+function macPermissionState() {
+  return {
+    accessibility: process.platform === "darwin" ? systemPreferences.isTrustedAccessibilityClient(false) : true,
+    automation: automationPermission,
+    // App Management protects modifying installed app bundles. CallPilot's normal app
+    // control uses Accessibility and Automation, so it should not request this eagerly.
+    appManagement: null,
+    screenRecording: process.platform === "darwin" ? systemPreferences.getMediaAccessStatus("screen") === "granted" : true
+  };
+}
+
+async function openPermissionSettings(pane: string) {
+  const url = permissionUrls[pane];
+  if (!url) throw new Error("Unknown permission pane.");
+  await shell.openExternal(url);
+}
+
+async function requestMacPermission(pane: string) {
+  if (process.platform !== "darwin") return { ...macPermissionState(), openedSettings: false };
+  if (pane === "accessibility") {
+    const granted = systemPreferences.isTrustedAccessibilityClient(true);
+    if (!granted) await openPermissionSettings(pane);
+    return { ...macPermissionState(), openedSettings: !granted };
+  }
+  if (pane === "screenRecording") {
+    if (systemPreferences.getMediaAccessStatus("screen") !== "granted") {
+      // Enumerating with a non-empty thumbnail performs an actual screen access.
+      // Merely opening System Settings does not register CallPilot with TCC.
+      await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 1, height: 1 }, fetchWindowIcons: false });
+    }
+    const granted = systemPreferences.getMediaAccessStatus("screen") === "granted";
+    if (!granted) await openPermissionSettings(pane);
+    return { ...macPermissionState(), openedSettings: !granted, restartRequired: granted };
+  }
+  if (pane === "automation") {
+    try {
+      await execFileAsync("/usr/bin/osascript", ["-e", "tell application \"Finder\" to get name"], { timeout: 15_000 });
+      automationPermission = true;
+    } catch (error) {
+      automationPermission = false;
+      console.warn("CallPilot Automation permission was not granted", error);
+    }
+    if (!automationPermission) await openPermissionSettings(pane);
+    return { ...macPermissionState(), openedSettings: !automationPermission };
+  }
+  // Full Disk Access is user-selected. App Management is requested by macOS only
+  // when an app actually attempts to update or delete another installed app.
+  await openPermissionSettings(pane);
+  return { ...macPermissionState(), openedSettings: true };
+}
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) { console.error("Another CallPilot desktop instance already owns the application lock."); app.quit(); }
@@ -247,6 +307,8 @@ app.whenReady().then(async () => {
         defaultOwnerName,
         defaultWorkspace: home
       }),
+      permissionState: async () => macPermissionState(),
+      requestPermission: requestMacPermission,
       saveSettings,
       chooseDirectory: async () => {
         const options: Electron.OpenDialogOptions = { properties: ["openDirectory", "createDirectory"], title: "Choose the files CallPilot may access" };
