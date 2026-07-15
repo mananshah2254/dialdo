@@ -107,7 +107,7 @@ function usageSummary(tasks: ReturnType<TaskStore["list"]>, users: UserProfile[]
       tasks: sum.tasks + row.tasks, inputTokens: sum.inputTokens + row.inputTokens,
       outputTokens: sum.outputTokens + row.outputTokens, estimatedUsd: sum.estimatedUsd + row.estimatedUsd
     }), { tasks: 0, inputTokens: 0, outputTokens: 0, estimatedUsd: 0 }),
-    projection: { localSpeechPerUser: 2.05, cloudSpeechLowPerUser: 2.50, cloudSpeechHighPerUser: 3.00 }
+    projection: { localSpeechPerUser: 2.52, cloudSpeechLowPerUser: 2.97, cloudSpeechHighPerUser: 3.47 }
   };
 }
 
