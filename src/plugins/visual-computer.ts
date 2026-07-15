@@ -45,7 +45,7 @@ async function chooseAction(config: AppConfig, goal: string, screenshot: Buffer,
     headers: openAIHeaders(config, { "content-type": "application/json" }),
     body: JSON.stringify({
       model: config.openai.computerModel,
-      ...(config.openai.computerModel.startsWith("gpt-5.6-") ? { reasoning: { effort: "low" } } : {}),
+      ...(config.openai.computerModel.startsWith("gpt-5.4-") ? { reasoning: { effort: "low" } } : {}),
       instructions: `You are operating the currently visible macOS desktop to complete one fixed user-authorized goal.
 Return one action only. Coordinates are normalized 0–1000 across the screenshot.
 Prefer keyboard navigation when reliable. Stop when complete or when blocked by login, password, CAPTCHA, payment, permission prompt, security settings, destructive action, or material ambiguity.
@@ -90,7 +90,7 @@ async function verifyCompletion(config: AppConfig, goal: string, screenshot: Buf
     headers: openAIHeaders(config, { "content-type": "application/json" }),
     body: JSON.stringify({
       model: config.openai.computerModel,
-      ...(config.openai.computerModel.startsWith("gpt-5.6-") ? { reasoning: { effort: "none" } } : {}),
+      ...(config.openai.computerModel.startsWith("gpt-5.4-") ? { reasoning: { effort: "none" } } : {}),
       instructions: `Independently verify whether a fixed desktop task is complete from the latest screenshot and action history.
 Be conservative. Complete requires visible evidence that the requested outcome exists, not merely that a button was clicked.
 An ordinary entertainment profile chooser is incomplete, not blocked. Use blocked for login, PIN, parental controls, CAPTCHA, payment, permission, security, destructive, or genuinely unresolved ambiguity screens. Otherwise use incomplete.`,

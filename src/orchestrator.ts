@@ -121,11 +121,11 @@ function recoveryModel(model: string, config: AppConfig, recoveryNeeded: boolean
 }
 
 export function initialPlanningModel(utterance: string, model: string, config: AppConfig) {
-  const effective = ["gpt-5-nano", "gpt-5.4-nano", "gpt-5.4-mini"].includes(model) ? config.openai.model : model;
+  const effective = ["gpt-5.4-nano", "gpt-5.4-mini"].includes(model) ? model : config.openai.model;
   const actionVerbs = utterance.match(/\b(open|find|search|read|summarize|create|save|write|send|email|message|schedule|download|upload|play|close|clear|lock|check|run|launch|move|copy|rename)\b/gi) ?? [];
   const chained = actionVerbs.length >= 2 && /\b(and|then|after|before|if|otherwise|else|also|with|from|to)\b/i.test(utterance);
   const complex = chained || /\b(attach|workflow|research|compare|summarize|latest episode|progress bar|if not|otherwise)\b/i.test(utterance);
-  if (!complex || /(?:terra|sol)$/i.test(effective)) return effective;
+  if (!complex || effective.endsWith("-mini")) return effective;
   return config.openai.computerModel;
 }
 

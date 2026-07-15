@@ -206,7 +206,7 @@ export class AgentBrain {
     const selectedModel = model ?? this.config.openai.model;
     const body = {
       model: selectedModel,
-      ...(selectedModel.startsWith("gpt-5.6-") ? { reasoning: { effort: selectedModel.endsWith("-sol") ? "medium" : selectedModel.endsWith("-terra") ? "low" : "none" } } : {}),
+      ...(selectedModel.startsWith("gpt-5.4-") ? { reasoning: { effort: selectedModel.endsWith("-mini") ? "low" : "none" } } : {}),
       instructions: SYSTEM,
       input: `Current local date and time: ${new Date().toString()}\n${transcript}\ncaller: ${utterance}${toolResult ? `\nTool result: ${compactResult}` : ""}${planningText}`,
       tools: [...(initialPlanning ? [goalTool(availableToolNames)] : advancingGoal ? [advanceGoalTool(availableToolNames, plannerContext?.goal.successCriteria ?? [])] : []), ...selectedTools.map((tool) => ({

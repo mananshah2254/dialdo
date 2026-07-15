@@ -34,7 +34,7 @@ describe("macOS desktop distribution", () => {
       TWILIO_ACCOUNT_SID: `AC${"b".repeat(32)}`, TWILIO_AUTH_TOKEN: "legacy-twilio",
       PUBLIC_BASE_URL: "https://voice.example.com", DASHBOARD_TOKEN: "legacy-dashboard"
     });
-    expect(settings).toMatchObject({ onboardingComplete: true, openaiApiKey: "legacy-openai", openaiModel: "gpt-5.6-luna", twilioAuthToken: "legacy-twilio", dashboardToken: "legacy-dashboard" });
+    expect(settings).toMatchObject({ onboardingComplete: true, openaiApiKey: "legacy-openai", openaiModel: "gpt-5.4-mini", twilioAuthToken: "legacy-twilio", dashboardToken: "legacy-dashboard" });
   });
 
   it("provides loopback-only guided settings and folder chooser endpoints", async () => {
@@ -52,7 +52,7 @@ describe("macOS desktop distribution", () => {
       const folder = await fetch(`http://127.0.0.1:${port}/api/desktop/choose-directory`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((response) => response.json()) as { path: string }; expect(folder.path).toBe("/Users/Test");
       const permissions = await fetch(`http://127.0.0.1:${port}/api/permissions`).then((response) => response.json()) as { accessibility: boolean; screenRecording: boolean }; expect(permissions).toMatchObject({ accessibility: false, screenRecording: false });
       const requested = await fetch(`http://127.0.0.1:${port}/api/permissions/open`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pane: "screenRecording" }) }).then((response) => response.json()) as { screenRecording: boolean }; expect(requested.screenRecording).toBe(true); expect(requestedPermission).toBe("screenRecording");
-      const response = await fetch(`http://127.0.0.1:${port}/api/desktop/settings`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ onboardingComplete: true, openaiApiKey: "sk-test", openaiModel: "gpt-5.6-luna", twilioAccountSid: "", twilioAuthToken: "", publicBaseUrl: "", cloudflareTunnelToken: "", phoneMode: "browser", speechProvider: "openai", googleClientId: "", googleClientSecret: "", launchAtLogin: true }) });
+      const response = await fetch(`http://127.0.0.1:${port}/api/desktop/settings`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ onboardingComplete: true, openaiApiKey: "sk-test", openaiModel: "gpt-5.4-nano", twilioAccountSid: "", twilioAuthToken: "", publicBaseUrl: "", cloudflareTunnelToken: "", phoneMode: "browser", speechProvider: "openai", googleClientId: "", googleClientSecret: "", launchAtLogin: true }) });
       expect(response.ok).toBe(true); expect(saved).toMatchObject({ onboardingComplete: true, phoneMode: "browser" }); expect(launchAtLogin).toBe(true);
     } finally { await new Promise<void>((resolve) => createdApp.server.close(() => resolve())); createdApp.store.close(); }
   });

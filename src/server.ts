@@ -58,14 +58,14 @@ const userInput = z.object({
   pin: z.string().regex(/^\d{4,12}$/).optional(),
   notifyChannel: z.enum(["email", "sms", "none"]),
   notifyTo: z.string().trim().max(320).optional().or(z.literal("")),
-  model: z.enum(["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol"]),
+  model: z.enum(["gpt-5.4-nano", "gpt-5.4-mini"]),
   enabled: z.boolean().default(true)
 });
 
 const desktopSettingsInput = z.object({
   onboardingComplete: z.boolean().default(true),
   openaiApiKey: z.string().trim().max(300).optional().or(z.literal("")),
-  openaiModel: z.enum(["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol"]).default("gpt-5.6-luna"),
+  openaiModel: z.enum(["gpt-5.4-nano", "gpt-5.4-mini"]).default("gpt-5.4-nano"),
   twilioAccountSid: z.string().trim().regex(/^AC[a-fA-F0-9]{32}$/).optional().or(z.literal("")),
   twilioAuthToken: z.string().trim().max(200).optional().or(z.literal("")),
   twilioWebhookAuthToken: z.string().trim().max(200).optional().or(z.literal("")),
@@ -107,7 +107,7 @@ function usageSummary(tasks: ReturnType<TaskStore["list"]>, users: UserProfile[]
       tasks: sum.tasks + row.tasks, inputTokens: sum.inputTokens + row.inputTokens,
       outputTokens: sum.outputTokens + row.outputTokens, estimatedUsd: sum.estimatedUsd + row.estimatedUsd
     }), { tasks: 0, inputTokens: 0, outputTokens: 0, estimatedUsd: 0 }),
-    projection: { localSpeechPerUser: 2.52, cloudSpeechLowPerUser: 2.97, cloudSpeechHighPerUser: 3.47 }
+    projection: { localSpeechPerUser: 2.04, cloudSpeechLowPerUser: 2.27, cloudSpeechHighPerUser: 2.52 }
   };
 }
 
@@ -122,7 +122,7 @@ export async function createApp(appConfig: AppConfig = config, desktopRuntime?: 
   const store = new TaskStore(appConfig.dataDir);
   await store.load();
   for (const user of store.listUsers()) {
-    if (!["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol"].includes(user.model)) store.putUser({ ...user, model: appConfig.openai.model });
+    if (!["gpt-5.4-nano", "gpt-5.4-mini"].includes(user.model)) store.putUser({ ...user, model: appConfig.openai.model });
   }
   const google = new GoogleService(appConfig);
   const tools = createRegistry(appConfig, google);

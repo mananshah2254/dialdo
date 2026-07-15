@@ -82,3 +82,4 @@ header{margin-bottom:27px}.eyebrow{font:500 8px 'DM Mono';letter-spacing:1.8px;c
 .metric:hover{transform:translateY(-3px);box-shadow:0 22px 45px #493b2518}
 .primary:active{transform:translate(2px,2px);box-shadow:2px 2px 0 #181713}
 @media(max-width:760px){.hero h2{font-size:38px}.ask-ticker{margin-top:16px}}
+.budget-mode-note{display:flex;align-items:flex-start;gap:9px;margin:14px 0 2px;padding:10px 12px;border:1px solid #e5c98a;background:#fff7e3;border-radius:11px;color:#6c5628}.budget-mode-note b{flex:0 0 auto;font:700 7px 'DM Mono';letter-spacing:.8px;text-transform:uppercase;background:#f0d48e;border-radius:999px;padding:4px 7px}.budget-mode-note span{font-size:8px;line-height:1.5}

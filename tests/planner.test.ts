@@ -58,9 +58,9 @@ describe("planner loop safety", () => {
     expect(decision.toolCall?.name).toBe("visual_computer_task");
     expect(decision.toolCall?.arguments.startUrl).toBe("https://www.netflix.com/search?q=India's%20Got%20Talent");
   });
-  it("uses Terra for chained requests and Luna for quick requests", () => {
-    expect(initialPlanningModel("Open Chrome and then search Netflix and play the newest episode", "gpt-5.6-luna", config)).toBe("gpt-5.6-terra");
-    expect(initialPlanningModel("Open Chrome", "gpt-5.6-luna", config)).toBe("gpt-5.6-luna");
+  it("uses Mini for chained requests and Nano for quick requests", () => {
+    expect(initialPlanningModel("Open Chrome and then search Netflix and play the newest episode", "gpt-5.4-nano", config)).toBe("gpt-5.4-mini");
+    expect(initialPlanningModel("Open Chrome", "gpt-5.4-nano", config)).toBe("gpt-5.4-nano");
   });
   it("treats reworded YouTube searches as the same action", () => {
     const first = actionFingerprint({ name: "web_search", input: { service: "youtube", query: "YouTube football streams live" } });

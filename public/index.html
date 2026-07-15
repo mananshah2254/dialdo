@@ -36,6 +36,7 @@
           <span class="live"><i></i> READY FOR CALLS</span>
           <h2>You dial.<br/><em>DialDo does.</em></h2>
           <p>DialDo turns one phone call into finished work on your Mac—files, apps, browser, documents, shortcuts, and more.</p>
+          <div class="budget-mode-note"><b>Budget mode</b><span>To keep service affordable, DialDo currently uses cost-efficient AI models. It works best for short, clearly described tasks; long, ambiguous, or heavily visual workflows may need clarification or may not finish successfully.</span></div>
           <div class="phone"><small>YOUR DIALDO NUMBER</small><strong id="phone">Not connected</strong><button id="copyPhone" title="Copy number">⧉</button></div>
         </div>
         <div class="orb-wrap">
@@ -93,7 +94,7 @@
       </div>
       <div class="cost-grid">
         <article class="card cost-card"><div class="section-title"><div><p class="eyebrow">BY USER</p><h3>Measured API usage</h3></div></div><div id="usageRows" class="usage-rows"></div></article>
-        <article class="card cost-card"><div class="section-title"><div><p class="eyebrow">MODEL COMPARISON</p><h3>300k input · 50k output</h3></div></div><div class="price-row selected"><b>GPT-5.6 Luna</b><span>$0.60/mo</span></div><div class="price-row"><b>GPT-5.6 Terra</b><span>$1.50/mo</span></div><div class="price-row"><b>GPT-5.6 Sol</b><span>$3.00/mo</span></div><p class="fineprint">DialDo mixes tiers by difficulty. Reasoning cost only; speech, phone service, taxes, and carrier fees are separate.</p></article>
+        <article class="card cost-card"><div class="section-title"><div><p class="eyebrow">BUDGET MODEL COMPARISON</p><h3>300k input · 50k output</h3></div></div><div class="price-row selected"><b>GPT-5.4 Nano · default</b><span>$0.12/mo</span></div><div class="price-row"><b>GPT-5.4 Mini · visual tasks</b><span>$0.45/mo</span></div><p class="fineprint">DialDo uses Nano for simple planning and Mini only when screen control or recovery is needed. Reasoning cost only; speech, phone service, taxes, and carrier fees are separate.</p></article>
       </div>
     </section>
 
@@ -148,7 +149,7 @@
           <label><span>Preferred US area code</span><input id="quickAreaCode" required inputmode="numeric" pattern="[0-9]{3}" maxlength="3" placeholder="312" /><small>An unused owned number is reused before buying one.</small></label>
           <label class="wide quick-workspace"><span>Workspace on this Mac</span><div><input id="quickWorkspace" required placeholder="/Users/alice/Documents" /><button id="quickChooseWorkspace" type="button" class="secondary">Choose folder</button></div><small>Tasks cannot access files outside this folder.</small></label>
           <label><span>Spoken PIN</span><input id="quickUserPin" required type="password" inputmode="numeric" pattern="[0-9]{4,12}" placeholder="4–12 digits" /></label>
-          <label><span>AI model</span><select id="quickUserModel"><option value="gpt-5.6-luna" selected>GPT-5.6 Luna · fast</option><option value="gpt-5.6-terra">GPT-5.6 Terra · stronger</option><option value="gpt-5.6-sol">GPT-5.6 Sol · maximum</option></select></label>
+          <label><span>AI model</span><select id="quickUserModel"><option value="gpt-5.4-nano" selected>GPT-5.4 Nano · lowest cost</option><option value="gpt-5.4-mini">GPT-5.4 Mini · stronger</option></select><small>Nano is intended for short, straightforward tasks.</small></label>
           <label><span>Completion notification</span><select id="quickUserNotify"><option value="none">Only when requested</option><option value="sms">SMS after every task</option><option value="email">Email after every task</option></select></label>
           <label><span>Email or SMS destination</span><input id="quickUserNotifyTo" placeholder="alice@example.com" /></label>
         </div>
@@ -170,7 +171,7 @@
         <label class="wide"><span>Approved caller numbers</span><input id="userCallers" required placeholder="+13125550101, +13125550102" /><small>Exact E.164 numbers, separated by commas.</small></label>
         <label class="wide"><span>Local workspace</span><input id="userWorkspace" required placeholder="/Users/alice/Documents" /></label>
         <label><span>Voice PIN</span><input id="userPin" type="password" inputmode="numeric" pattern="[0-9]{4,12}" placeholder="4–12 digits" /><small id="pinHelp">Required for new users.</small></label>
-        <label><span>AI model</span><select id="userModel"><option value="gpt-5.6-luna" selected>GPT-5.6 Luna · fast</option><option value="gpt-5.6-terra">GPT-5.6 Terra · stronger</option><option value="gpt-5.6-sol">GPT-5.6 Sol · maximum</option></select></label>
+        <label><span>AI model</span><select id="userModel"><option value="gpt-5.4-nano" selected>GPT-5.4 Nano · lowest cost</option><option value="gpt-5.4-mini">GPT-5.4 Mini · stronger</option></select><small>Nano is intended for short, straightforward tasks.</small></label>
         <label><span>Notification</span><select id="userNotify"><option value="none">None</option><option value="email">Email</option><option value="sms">SMS</option></select></label>
         <label><span>Destination</span><input id="userNotifyTo" placeholder="alice@example.com" /></label>
         <label class="toggle wide"><input id="userEnabled" type="checkbox" checked /><span>Allow this user to receive calls and run tasks</span></label>
@@ -197,7 +198,7 @@
       <div class="onboarding-side">
         <div class="onboarding-logo"><span class="brandmark"><img src="/dialdo-mark.svg" alt="" /></span><div><strong>DialDo</strong><small>VOICE → ACTION</small></div></div>
         <div class="setup-progress"><button type="button" data-onboarding-step="0" class="active"><i>1</i><span>Activate<small>Code, caller & PIN</small></span></button><button type="button" data-onboarding-step="1"><i>2</i><span>Mac access<small>Apple permissions</small></span></button></div>
-        <div class="onboarding-private"><b>No provider keys on this Mac</b><p>The gateway, Twilio routing, OpenAI access, model, workspace, and startup settings are configured automatically.</p></div>
+        <div class="onboarding-private"><b>Affordable budget mode</b><p>Provider keys and setup are automatic. To keep costs low, this version is optimized for smaller, clearly described tasks rather than long or highly complex workflows.</p></div>
       </div>
       <div class="onboarding-main">
         <button id="closeOnboarding" type="button" class="onboarding-close" aria-label="Close">×</button>

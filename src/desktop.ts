@@ -99,9 +99,9 @@ async function loadSettings() {
     const encrypted = await readFile(settingsFile());
     if (!safeStorage.isEncryptionAvailable()) throw new Error("macOS secure storage is unavailable.");
     const loaded = { ...defaultDesktopSettings, ...JSON.parse(safeStorage.decryptString(encrypted)) } as DesktopSettings;
-    if (!["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol"].includes(loaded.openaiModel)) loaded.openaiModel = "gpt-5.6-luna";
-    loaded.openaiComputerModel = "gpt-5.6-terra";
-    loaded.openaiRecoveryModel = "gpt-5.6-sol";
+    if (!["gpt-5.4-nano", "gpt-5.4-mini"].includes(loaded.openaiModel)) loaded.openaiModel = "gpt-5.4-nano";
+    loaded.openaiComputerModel = "gpt-5.4-mini";
+    loaded.openaiRecoveryModel = "gpt-5.4-mini";
     loaded.installationId ||= randomUUID(); loaded.deviceToken ||= randomBytes(32).toString("hex");
     return loaded;
   } catch (error) {

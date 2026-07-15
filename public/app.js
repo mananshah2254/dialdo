@@ -255,7 +255,7 @@ function openQuickUserForm() {
   $("#quickUserId").dataset.edited = ""; $("#quickAreaCode").dataset.edited = "";
   $("#quickUserFields").hidden = false; $("#quickUserSuccess").hidden = true; $("#quickUserProgress").hidden = true;
   $("#quickUserError").textContent = ""; $("#quickUserSubmit").disabled = false; $("#quickUserSubmit").textContent = "Create user & connect number";
-  $("#quickUserModel").value = "gpt-5.6-luna";
+  $("#quickUserModel").value = "gpt-5.4-nano";
   $("#quickChooseWorkspace").hidden = !state.desktop?.isDesktopApp;
   $("#quickUserDialog").showModal();
 }
@@ -308,7 +308,7 @@ function openUserForm(user) {
   $("#userWorkspace").value = user?.workspaceRoot || "";
   $("#userPin").required = !user;
   $("#pinHelp").textContent = user ? "Leave blank to keep the existing PIN." : "Required for new users.";
-  $("#userModel").value = ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol"].includes(user?.model) ? user.model : "gpt-5.6-luna";
+  $("#userModel").value = ["gpt-5.4-nano", "gpt-5.4-mini"].includes(user?.model) ? user.model : "gpt-5.4-nano";
   $("#userNotify").value = user?.notifyChannel || "none";
   $("#userNotifyTo").value = user?.notifyTo || "";
   $("#userEnabled").checked = user?.enabled ?? true;
@@ -484,7 +484,7 @@ function normalizeCallerNumber(value) {
 function managedDesktopPayload(onboardingComplete) {
   return {
     onboardingComplete,
-    openaiModel: "gpt-5.6-luna",
+    openaiModel: "gpt-5.4-nano",
     phoneMode: "managed",
     controlPlaneUrl: managedGateway,
     speechProvider: "openai",
@@ -553,7 +553,7 @@ async function activateManagedMac() {
       pin,
       notifyChannel: "sms",
       notifyTo: caller,
-      model: "gpt-5.6-luna",
+      model: "gpt-5.4-nano",
       areaCode,
       confirmPurchase: true,
       enrollmentCode: accessCode

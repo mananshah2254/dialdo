@@ -20,7 +20,7 @@ describe("phone transcription cleanup", () => {
   });
 
   it("uses fast transcription for PINs and confirmations without lowering command accuracy", () => {
-    expect(transcriptionModelForHints(config, {})).toBe("gpt-4o-transcribe");
+    expect(transcriptionModelForHints(config, {})).toBe("gpt-4o-mini-transcribe");
     expect(transcriptionModelForHints(config, { pinMode: true })).toBe("gpt-4o-mini-transcribe");
     expect(transcriptionModelForHints(config, { confirmationMode: true })).toBe("gpt-4o-mini-transcribe");
   });

@@ -9,7 +9,7 @@ The same dashboard is also a standalone local web app. Its microphone button pro
 ## What works
 
 - Real inbound calls through either Twilio ConversationRelay or lower-cost bidirectional Media Streams
-- Accuracy-first phone speech using `gpt-4o-transcribe` for commands, `gpt-4o-mini-transcribe` for short PIN/approval turns, adaptive noise calibration, clipped-word pre-roll, contextual vocabulary, confidence filtering, and optional local whisper.cpp/Piper adapters
+- Budget-first phone speech using `gpt-4o-mini-transcribe`, adaptive noise calibration, clipped-word pre-roll, contextual vocabulary, confidence filtering, and optional local whisper.cpp/Piper adapters. The cheaper transcription model may be less accurate for noisy calls, accents, uncommon names, and long instructions.
 - Live conversational transcripts and interruptible responses
 - Caller allowlisting, spoken PIN authentication, signed Twilio webhooks/WebSockets, and confirmation for side effects
 - Goal-directed task execution with an ordered outcome strategy, explicit success criteria, evidence after every step, safe recovery, per-side-effect approval, and a twelve-action outer loop guard
@@ -68,7 +68,7 @@ The dashboard API is loopback-only by default. Do not publish it on the public i
 
 DialDo can chain the common away-from-keyboard jobs directly: fuzzy-find a presentation and email it to the profile address; summarize a meeting PDF and text the actual summary; research current pricing into a sourced Excel workbook; append dictation without overwriting a note; open media, control volume/brightness, manage apps; or run an owner-defined morning/evening routine. Each free-form request becomes an objective, an adaptable ordered strategy, and observable completion criteria, so suggested clicks are treated as context rather than a script. After every action the planner must label every criterion `met`, `unmet`, or `blocked` and cite direct tool evidence before it can finish. Semantic tools handle these cheaply and reliably. `visual_computer_task` can open an unfamiliar signed-in app, inspect screenshots, operate it, and run a separate visible-outcome check only when semantic tools cannot do the job.
 
-GPT-5.6 Luna handles quick planning, Terra handles chained and screenshot-guided work, and Sol is reserved for failures, duplicate proposals, or rejected completion claims. The engine keeps the original request, required outcomes, criteria, file paths, and action evidence in explicit task memory. One side-effecting workflow holds the local Mac control lease at a time, so simultaneous callers cannot interleave app, file-write, messaging, or power actions.
+Budget mode uses GPT-5.4 Nano for quick planning and GPT-5.4 Mini only for chained, screenshot-guided, or recovery work. The engine still keeps the original request, required outcomes, criteria, file paths, and action evidence in explicit task memory. This lower-cost configuration is intended for short, clearly described tasks; long, ambiguous, or heavily visual workflows may need clarification or stop before completion. One side-effecting workflow holds the local Mac control lease at a time, so simultaneous callers cannot interleave app, file-write, messaging, or power actions.
 
 WhatsApp file delivery has a dedicated semantic tool: it fuzzy-resolves the requested local file, opens the exact contact or group, handles the macOS file picker, sends once, and requires visual proof of the sent file bubble. Merely opening WhatsApp can never satisfy a send request.
 
@@ -92,7 +92,7 @@ The Media Streams path keeps 360 ms of audio before speech detection so initial 
 ```bash
 DIALDO_USER_PIN=2468 npm run users -- add \
   --id=alice --name="Alice" --callers=+13125550101 \
-  --workspace=/Users/alice/Documents --model=gpt-5.6-luna \
+  --workspace=/Users/alice/Documents --model=gpt-5.4-nano \
   --notify=email --notify-to=alice@example.com
 ```
 
