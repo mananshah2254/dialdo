@@ -87,10 +87,14 @@ export interface ExecutionRecord {
   input: Record<string, unknown>;
   ok: boolean;
   summary: string;
+  effects?: string[];
+  evidence?: Record<string, unknown>;
 }
 
 export interface PlannerContext {
   goal: GoalPlan;
+  originalRequest: string;
+  requiredOutcomes: string[];
   executionLedger: ExecutionRecord[];
   remainingActions: number;
   failureCount: number;

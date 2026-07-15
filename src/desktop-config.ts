@@ -4,8 +4,9 @@ export type DesktopSettings = {
   deviceToken?: string;
   controlPlaneUrl?: string;
   openaiApiKey?: string;
-  openaiModel: "gpt-5-nano" | "gpt-5.4-nano" | "gpt-5.4-mini";
-  openaiComputerModel: "gpt-5.4-mini";
+  openaiModel: "gpt-5.6-luna" | "gpt-5.6-terra" | "gpt-5.6-sol";
+  openaiComputerModel: "gpt-5.6-terra";
+  openaiRecoveryModel: "gpt-5.6-sol";
   twilioAccountSid?: string;
   twilioAuthToken?: string;
   twilioWebhookAuthToken?: string;
@@ -21,14 +22,15 @@ export type DesktopSettings = {
 export const defaultDesktopSettings: DesktopSettings = {
   onboardingComplete: false,
   controlPlaneUrl: "https://voice.gitpixelpush.com",
-  openaiModel: "gpt-5.4-nano",
-  openaiComputerModel: "gpt-5.4-mini",
+  openaiModel: "gpt-5.6-luna",
+  openaiComputerModel: "gpt-5.6-terra",
+  openaiRecoveryModel: "gpt-5.6-sol",
   phoneMode: "managed",
   speechProvider: "openai"
 };
 
 export function desktopSettingsFromEnvironment(environment: NodeJS.ProcessEnv, initial: DesktopSettings = defaultDesktopSettings): DesktopSettings {
-  const model = ["gpt-5-nano", "gpt-5.4-nano", "gpt-5.4-mini"].includes(environment.OPENAI_MODEL ?? "")
+  const model = ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol"].includes(environment.OPENAI_MODEL ?? "")
     ? environment.OPENAI_MODEL as DesktopSettings["openaiModel"] : initial.openaiModel;
   const phoneMode = ["managed", "twilio-media", "twilio-relay", "browser"].includes(environment.PHONE_MODE ?? "")
     ? environment.PHONE_MODE as DesktopSettings["phoneMode"] : initial.phoneMode;
@@ -66,6 +68,7 @@ export function desktopEnvironment(settings: DesktopSettings, paths: { dataDir: 
     OPENAI_API_KEY: settings.openaiApiKey,
     OPENAI_MODEL: settings.openaiModel,
     OPENAI_COMPUTER_MODEL: settings.openaiComputerModel,
+    OPENAI_RECOVERY_MODEL: settings.openaiRecoveryModel,
     TWILIO_ACCOUNT_SID: settings.twilioAccountSid,
     TWILIO_AUTH_TOKEN: settings.twilioAuthToken,
     TWILIO_WEBHOOK_AUTH_TOKEN: settings.twilioWebhookAuthToken || settings.twilioAuthToken,

@@ -24,8 +24,9 @@ const schema = z.object({
   DEVICE_ID: z.string().uuid().optional(),
   DEVICE_TOKEN: z.string().min(32).optional(),
   OPENAI_API_KEY: z.string().optional(),
-  OPENAI_MODEL: z.string().default("gpt-5.4-nano"),
-  OPENAI_COMPUTER_MODEL: z.string().default("gpt-5.4-mini"),
+  OPENAI_MODEL: z.string().default("gpt-5.6-luna"),
+  OPENAI_COMPUTER_MODEL: z.string().default("gpt-5.6-terra"),
+  OPENAI_RECOVERY_MODEL: z.string().default("gpt-5.6-sol"),
   SPEECH_PROVIDER: z.enum(["openai", "local"]).default("openai"),
   OPENAI_TRANSCRIBE_MODEL: z.string().default("gpt-4o-transcribe"),
   OPENAI_FAST_TRANSCRIBE_MODEL: z.string().default("gpt-4o-mini-transcribe"),
@@ -70,7 +71,7 @@ export const config = {
     phoneNumber: env.TWILIO_PHONE_NUMBER
   },
   openai: {
-    apiKey: env.OPENAI_API_KEY, model: env.OPENAI_MODEL, computerModel: env.OPENAI_COMPUTER_MODEL,
+    apiKey: env.OPENAI_API_KEY, model: env.OPENAI_MODEL, computerModel: env.OPENAI_COMPUTER_MODEL, recoveryModel: env.OPENAI_RECOVERY_MODEL,
     transcribeModel: env.OPENAI_TRANSCRIBE_MODEL, fastTranscribeModel: env.OPENAI_FAST_TRANSCRIBE_MODEL,
     ttsModel: env.OPENAI_TTS_MODEL, ttsVoice: env.OPENAI_TTS_VOICE
   },

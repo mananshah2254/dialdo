@@ -68,13 +68,15 @@ The dashboard API is loopback-only by default. Do not publish it on the public i
 
 DialDo can chain the common away-from-keyboard jobs directly: fuzzy-find a presentation and email it to the profile address; summarize a meeting PDF and text the actual summary; research current pricing into a sourced Excel workbook; append dictation without overwriting a note; open media, control volume/brightness, manage apps; or run an owner-defined morning/evening routine. Each free-form request becomes an objective, an adaptable ordered strategy, and observable completion criteria, so suggested clicks are treated as context rather than a script. After every action the planner must label every criterion `met`, `unmet`, or `blocked` and cite direct tool evidence before it can finish. Semantic tools handle these cheaply and reliably. `visual_computer_task` can open an unfamiliar signed-in app, inspect screenshots, operate it, and run a separate visible-outcome check only when semantic tools cannot do the job.
 
-The configured nano model handles normal planning. DialDo escalates only failed-action and duplicate-recovery decisions to `OPENAI_COMPUTER_MODEL`, keeping ordinary tasks inexpensive while giving difficult recoveries more reasoning capacity. One side-effecting workflow holds the local Mac control lease at a time, so simultaneous callers cannot interleave app, file-write, messaging, or power actions.
+GPT-5.6 Luna handles quick planning, Terra handles chained and screenshot-guided work, and Sol is reserved for failures, duplicate proposals, or rejected completion claims. The engine keeps the original request, required outcomes, criteria, file paths, and action evidence in explicit task memory. One side-effecting workflow holds the local Mac control lease at a time, so simultaneous callers cannot interleave app, file-write, messaging, or power actions.
+
+WhatsApp file delivery has a dedicated semantic tool: it fuzzy-resolves the requested local file, opens the exact contact or group, handles the macOS file picker, sends once, and requires visual proof of the sent file bubble. Merely opening WhatsApp can never satisfy a send request.
 
 PDF-to-Desktop summaries are one bounded semantic action when the source is known: DialDo fuzzy-resolves the filename, extracts the PDF without screen scraping, covers the full document (chunking unusually long text), creates a new non-overwriting `.txt` summary on the real Desktop, and opens the requested files. If only a filename is known, it searches first. Image-only scans stop with an OCR-needed result.
 
 `workflows.json` supports both legacy allowlisted commands and 1–12 semantic `steps`. The included `morning_setup` and `evening_mode` entries are working examples; edit their apps, websites, project directory, and Spotify link to reflect the owner's actual environment.
 
-Each external or dangerous action is described and confirmed before it runs; one approval never silently authorizes a later risky action. Visual operation stops at credentials, CAPTCHA, purchases, permissions, security settings, deletion, power controls, ambiguity, repeated actions without progress, or its step limit. Those boundaries are deliberate.
+The full bounded task objective is described and confirmed once before its first side effect; that approval covers only the planned substeps of that task and never a later unrelated request. Visual operation stops at credentials, CAPTCHA, purchases, permissions, security settings, deletion, power controls, ambiguity, repeated actions without progress, or its step limit. Those boundaries are deliberate.
 
 Call confirmations name the actual effect and target—such as “send an email to boss@example.com”—instead of exposing internal tool names. Conflicting language such as “yes, but don’t” cancels. A short “Working on it” cue is played after authorization for longer workflows; final replies report only the outcome.
 
@@ -90,7 +92,7 @@ The Media Streams path keeps 360 ms of audio before speech detection so initial 
 ```bash
 DIALDO_USER_PIN=2468 npm run users -- add \
   --id=alice --name="Alice" --callers=+13125550101 \
-  --workspace=/Users/alice/Documents --model=gpt-5.4-nano \
+  --workspace=/Users/alice/Documents --model=gpt-5.6-luna \
   --notify=email --notify-to=alice@example.com
 ```
 

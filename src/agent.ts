@@ -12,6 +12,7 @@ The caller gives one task-wide approval before the first side effect. Never ask 
 Prefer semantic tools (documents, files, web search, apps, shortcuts) over screen coordinates or terminal commands.
 Use download_application_installer for a supported Mac installer request; do not reproduce it as browser navigation and clicks.
 Use inspect_desktop_state before visual control when the active app or window state matters. For an unfamiliar application task, visual_computer_task may open or activate the named app, act, and verify the visible outcome.
+For a WhatsApp attachment request, use send_whatsapp_file once. It resolves the file, opens the exact chat, attaches, sends, and verifies; merely opening WhatsApp is never completion.
 Resolve spoken filenames by intent: case, separators, prefixes, and clear transcription errors may differ. Let file tools clarify genuine ambiguity.
 Use emergency_lockdown for combined close-apps, clear-history, and lock requests; never split that emergency sequence.
 Use check_task_status for conditional render/export/download checks. It must not shut down unless completion is visibly certain.
@@ -24,7 +25,8 @@ For "latest episode," use the newest available season and highest-numbered/lates
 When the caller asks to play or watch the first YouTube result, use play_youtube exactly once. web_search only displays a results page.
 Never repeat a successful tool with reworded arguments. Use the execution ledger and success criteria to choose a different action, recover safely, or finish.
 Use visual_computer_task only as a fallback for an unfamiliar visible interface, never for credentials, permissions, purchases, security settings, deletion, or power controls.
-After a tool result, continue when any success criterion remains unmet. A tool completing its own operation does not prove the overall goal is complete.
+After a tool result, continue when any success criterion or engine-required outcome remains unmet. A tool completing its own operation does not prove the overall goal is complete.
+Treat the original caller request, success criteria, required outcomes, and execution ledger as durable task memory. Preserve all unresolved dependencies across every step.
 Assess every criterion from direct tool evidence after each action. Never mark a criterion met from intention, an attempted click, or an assumption.
 On failure, inspect the result and try a safe distinct recovery when one is justified. Do not blindly retry the same action or improvise a different outcome.
 Use run_command only when no safer tool fits. Never use it for privilege escalation, security bypasses, or disk destruction.
@@ -113,7 +115,7 @@ const ROUTED_TOOL_GROUPS: Array<{ intent: RegExp; names: string[] }> = [
   },
   {
     intent: /\b(email|mail|gmail|outlook|text|sms|message|whatsapp|slack|calendar|meeting|schedule|invite|recipient|boss|send|share|upload|drive)\b/i,
-    names: ["find_files", "send_email", "send_sms", "create_calendar_event", "upload_google_drive", "open_application", "inspect_desktop_state", "visual_computer_task"]
+    names: ["find_files", "send_email", "send_sms", "send_whatsapp_file", "create_calendar_event", "upload_google_drive", "open_application", "inspect_desktop_state", "visual_computer_task"]
   },
   {
     intent: /\b(research|compare|comparison|competitor|pricing|prices?|top\s+\d+|highest-rated|report|sources?|market)\b/i,
@@ -161,7 +163,7 @@ export function parseGoalAdvance(value: Record<string, unknown>, tools: ToolRegi
   const speech = String(value.speech ?? "").trim().slice(0, 500) || "Done.";
   const next = value.nextAction && typeof value.nextAction === "object" ? value.nextAction as Record<string, unknown> : {};
   const name = String(next.name ?? "finish");
-  if (value.done === true || name === "finish") return { speech, done: true, criterionProgress };
+  if (value.done === true || name === "finish") return { speech, done: criterionProgress.length > 0 && criterionProgress.every((item) => item.status === "met"), criterionProgress };
   if (!tools.get(name)) return { speech: "I couldn't choose a safe next action.", done: true, criterionProgress };
   return { speech, done: false, criterionProgress, toolCall: { name, arguments: parseArgumentsJson(next.argumentsJson) } };
 }
@@ -173,6 +175,8 @@ export class AgentBrain {
     if (!toolResult) {
       const contextualRequest = task.transcript.filter((line) => line.speaker === "caller" && line.text !== "[PIN REDACTED]").slice(-4).map((line) => line.text).join(". ") || utterance;
       if (parseEmergencyLockdown(contextualRequest)) return { speech: "Understood.", done: false, toolCall: { name: "emergency_lockdown", arguments: {} } };
+      const whatsappFile = parseWhatsAppFileRequest(contextualRequest);
+      if (whatsappFile) return { speech: "I'll send the file and verify it.", done: false, toolCall: { name: "send_whatsapp_file", arguments: whatsappFile } };
       const netflixPlay = parseNetflixPlayRequest(contextualRequest);
       if (netflixPlay) return { speech: "I'll start the latest matching Netflix episode.", done: false, toolCall: { name: "visual_computer_task", arguments: netflixPlay } };
       const applicationDownload = parseApplicationDownloadRequest(contextualRequest);
@@ -189,18 +193,20 @@ export class AgentBrain {
       if (bulkOpen) return { speech: "Got it.", done: false, toolCall: { name: "open_files", arguments: bulkOpen } };
     }
     if (!hasOpenAI(this.config)) return this.localDecision(utterance, toolResult);
-    const transcript = task.transcript.slice(-10).map((line) => `${line.speaker}: ${line.text}`).join("\n");
+    const transcript = task.transcript.slice(-16).map((line) => `${line.speaker}: ${line.text}`).join("\n");
     const rawResult = toolResult ? JSON.stringify(toolResult) : "";
     const compactResult = rawResult.length > 18_000 ? `${rawResult.slice(0, 18_000)}…[truncated for cost control]` : rawResult;
-    const planningText = plannerContext ? `\nGoal plan: ${JSON.stringify(plannerContext.goal)}\nPrior criterion assessment: ${JSON.stringify(plannerContext.criterionProgress ?? [])}\nExecution ledger: ${JSON.stringify(plannerContext.executionLedger)}\nRemaining action budget: ${plannerContext.remainingActions}\nFailures so far: ${plannerContext.failureCount}` : "";
+    const planningText = plannerContext ? `\nOriginal authorized request: ${plannerContext.originalRequest}\nGoal plan: ${JSON.stringify(plannerContext.goal)}\nEngine-required outcomes: ${JSON.stringify(plannerContext.requiredOutcomes)}\nPrior criterion assessment: ${JSON.stringify(plannerContext.criterionProgress ?? [])}\nExecution ledger: ${JSON.stringify(plannerContext.executionLedger)}\nRemaining action budget: ${plannerContext.remainingActions}\nFailures so far: ${plannerContext.failureCount}` : "";
     const initialPlanning = !toolResult && !plannerContext;
     const advancingGoal = Boolean(toolResult && plannerContext);
     const allTools = this.tools.list();
     const routingText = `${utterance}\n${plannerContext ? JSON.stringify(plannerContext.goal) : ""}\n${compactResult}`;
     const selectedTools = selectRelevantTools(allTools, routingText, plannerContext?.executionLedger.map((entry) => entry.name));
     const availableToolNames = selectedTools.map((tool) => tool.name);
+    const selectedModel = model ?? this.config.openai.model;
     const body = {
-      model: model ?? this.config.openai.model,
+      model: selectedModel,
+      ...(selectedModel.startsWith("gpt-5.6-") ? { reasoning: { effort: selectedModel.endsWith("-sol") ? "medium" : selectedModel.endsWith("-terra") ? "low" : "none" } } : {}),
       instructions: SYSTEM,
       input: `Current local date and time: ${new Date().toString()}\n${transcript}\ncaller: ${utterance}${toolResult ? `\nTool result: ${compactResult}` : ""}${planningText}`,
       tools: [...(initialPlanning ? [goalTool(availableToolNames)] : advancingGoal ? [advanceGoalTool(availableToolNames, plannerContext?.goal.successCriteria ?? [])] : []), ...selectedTools.map((tool) => ({
@@ -208,7 +214,7 @@ export class AgentBrain {
       }))],
       ...(initialPlanning ? { tool_choice: { type: "function", name: "define_goal" } } : advancingGoal ? { tool_choice: { type: "function", name: "advance_goal" } } : {}),
       parallel_tool_calls: false,
-      max_output_tokens: 1800,
+      max_output_tokens: 1400,
       text: { format: { type: "json_schema", name: "voice_decision", strict: true, schema: {
         type: "object", properties: { speech: { type: "string" }, done: { type: "boolean" } }, required: ["speech", "done"], additionalProperties: false
       } } }
@@ -260,6 +266,19 @@ export function parseEmergencyLockdown(text: string) {
   const lockIntent = /\b(lock|secure)\b.*\b(computer|mac|system|screen|it)\b|\bleft (?:my |the )?(?:computer|mac|system) unlocked\b/i.test(text);
   const privacySequence = /\b(clear|erase|delete)\b.*\b(browser |browsing )?history\b/i.test(text) && /\b(close|quit|exit)\b.*\b(apps?|applications?|programs?|everything)\b/i.test(text);
   return lockIntent && privacySequence;
+}
+
+export function parseWhatsAppFileRequest(text: string) {
+  if (!/\bwhats?app\b/i.test(text) || !/\b(send|share|attach|forward)\b/i.test(text)) return undefined;
+  if (!/\b(file|pdf|document|spreadsheet|presentation|attachment|downloads?)\b|\.(?:pdf|docx?|xlsx?|pptx?|txt|png|jpe?g)\b/i.test(text)) return undefined;
+  const contact = text.match(/\bto\s+(?:my\s+|the\s+)?(?:contact\s+|group\s+)?["“']?([^,"”']+?)["”']?(?=\s+(?:on|in|using)\s+whats?app\b|[,.!?]|$)/i)?.[1]?.trim();
+  if (!contact || /\bwhats?app\b/i.test(contact) || /^(?:a |the )?(?:particular |specific )?(?:contact|person|recipient|someone|them)$/i.test(contact)) return undefined;
+  const file = text.match(/\b(?:called|named)\s+["“']?([^,"”']+?\.(?:pdf|docx?|xlsx?|pptx?|txt|png|jpe?g))\b/i)?.[1]
+    ?? text.match(/["“']([^"”']+?\.(?:pdf|docx?|xlsx?|pptx?|txt|png|jpe?g))["”']/i)?.[1]
+    ?? text.match(/\b([a-z0-9][a-z0-9_.()-]*\.(?:pdf|docx?|xlsx?|pptx?|txt|png|jpe?g))\b/i)?.[1];
+  const folder = /\bdownloads?\b/i.test(text) ? "~/Downloads" : /\bdesktop\b/i.test(text) ? "~/Desktop" : /\bdocuments?\b/i.test(text) ? "~/Documents" : undefined;
+  const type = text.match(/\b(pdf|docx?|xlsx?|pptx?|txt|png|jpe?g)\b/i)?.[1]?.toLowerCase().replace("jpeg", "jpg");
+  return { contact, ...(file ? { file: file.trim() } : {}), ...(folder ? { folder } : {}), ...(!file && type ? { fileType: type } : {}) };
 }
 
 export function parseApplicationDownloadRequest(text: string) {

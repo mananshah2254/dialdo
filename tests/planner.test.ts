@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AgentBrain, wantsFirstYoutubeResult } from "../src/agent.js";
-import { conciseSpeech, parseApplicationDownloadRequest, parseBulkOpenRequest, parseConditionalStatusCheck, parseEmergencyLockdown, parseGoalAdvance, parseGoalDefinition, parseNetflixPlayRequest, parsePdfSummaryRequest, parseWorkflowRequest, parseYoutubePlayRequest, selectRelevantTools } from "../src/agent.js";
+import { conciseSpeech, parseApplicationDownloadRequest, parseBulkOpenRequest, parseConditionalStatusCheck, parseEmergencyLockdown, parseGoalAdvance, parseGoalDefinition, parseNetflixPlayRequest, parsePdfSummaryRequest, parseWhatsAppFileRequest, parseWorkflowRequest, parseYoutubePlayRequest, selectRelevantTools } from "../src/agent.js";
 import { actionFingerprint, describeAction, initialPlanningModel } from "../src/orchestrator.js";
 import { config } from "../src/config.js";
 import { responseText } from "../src/openai.js";
@@ -28,6 +28,11 @@ describe("planner loop safety", () => {
     expect(parseApplicationDownloadRequest("Open Discord")).toBeUndefined();
     expect(describeAction("download_application_installer", { application: "Discord" })).toContain("official Discord Mac installer");
   });
+  it("routes a WhatsApp attachment as one verified semantic action", () => {
+    expect(parseWhatsAppFileRequest("Open WhatsApp and send Ead.pdf from my Downloads folder to Manan")).toEqual({ contact: "Manan", file: "Ead.pdf", folder: "~/Downloads" });
+    expect(parseWhatsAppFileRequest("Send the newest PDF from Downloads to the contact on WhatsApp")).toBeUndefined();
+    expect(describeAction("send_whatsapp_file", { contact: "Manan", file: "Ead.pdf" })).toContain("to Manan");
+  });
   it("routes Netflix playback with a safe profile default and a direct search page", () => {
     const request = parseNetflixPlayRequest("Open a Chrome tab, open Netflix, search for India's Got Talent, and play the latest episode");
     expect(request).toMatchObject({ application: "Google Chrome", maxSteps: 12 });
@@ -53,9 +58,9 @@ describe("planner loop safety", () => {
     expect(decision.toolCall?.name).toBe("visual_computer_task");
     expect(decision.toolCall?.arguments.startUrl).toBe("https://www.netflix.com/search?q=India's%20Got%20Talent");
   });
-  it("uses the stronger planner only for chained requests", () => {
-    expect(initialPlanningModel("Open Chrome and then search Netflix and play the newest episode", "gpt-5.4-nano", config)).toBe("gpt-5.4-mini");
-    expect(initialPlanningModel("Open Chrome", "gpt-5.4-nano", config)).toBe("gpt-5.4-nano");
+  it("uses Terra for chained requests and Luna for quick requests", () => {
+    expect(initialPlanningModel("Open Chrome and then search Netflix and play the newest episode", "gpt-5.6-luna", config)).toBe("gpt-5.6-terra");
+    expect(initialPlanningModel("Open Chrome", "gpt-5.6-luna", config)).toBe("gpt-5.6-luna");
   });
   it("treats reworded YouTube searches as the same action", () => {
     const first = actionFingerprint({ name: "web_search", input: { service: "youtube", query: "YouTube football streams live" } });

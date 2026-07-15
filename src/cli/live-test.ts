@@ -57,7 +57,8 @@ await check("Evidence-based goal advancement", async () => {
   };
   const toolResult: ToolResult = { ok: true, summary: "Found one exact match: /Users/test/Downloads/Report.pdf", data: ["/Users/test/Downloads/Report.pdf"] };
   const context: PlannerContext = {
-    goal, executionLedger: [{ name: "find_files", input: { query: "Report.pdf" }, ok: true, summary: toolResult.summary }],
+    goal, originalRequest: "Find Report.pdf and summarize it", requiredOutcomes: ["document_summarized"],
+    executionLedger: [{ name: "find_files", input: { query: "Report.pdf" }, ok: true, summary: toolResult.summary }],
     remainingActions: 11, failureCount: 0, criterionProgress: []
   };
   const decision = await new AgentBrain(config, tools).decide(task, "Evaluate every criterion and continue only as needed.", toolResult, user.model, context);
@@ -151,7 +152,7 @@ await check("Safe local file tool", async () => {
 });
 
 await check("Remote action platform", async () => {
-  const required = ["find_files", "read_document", "summarize_document", "dictate_to_document", "research_to_document", "research_to_spreadsheet", "send_email", "send_sms", "upload_google_drive", "open_files", "play_youtube", "inspect_desktop_state", "macos_system_control", "emergency_lockdown", "check_task_status", "run_workflow", "visual_computer_task"];
+  const required = ["find_files", "read_document", "summarize_document", "dictate_to_document", "research_to_document", "research_to_spreadsheet", "send_email", "send_sms", "send_whatsapp_file", "upload_google_drive", "open_files", "play_youtube", "inspect_desktop_state", "macos_system_control", "emergency_lockdown", "check_task_status", "run_workflow", "visual_computer_task"];
   const missing = required.filter((name) => !tools.get(name));
   if (missing.length) throw new Error(`Missing tools: ${missing.join(", ")}`);
   return `${required.length} high-impact tools registered; semantic-first with visual fallback`;

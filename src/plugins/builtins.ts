@@ -11,6 +11,7 @@ import { registerProductivityTools } from "./productivity.js";
 import { registerMacTools } from "./macos.js";
 import { registerVisualComputerTool } from "./visual-computer.js";
 import { registerHighImpactTools } from "./high-impact.js";
+import { registerCommunicationTools } from "./communications.js";
 
 export function resolveWorkspacePath(candidate: string, root: string) {
   const expanded = candidate === "~" ? os.homedir() : candidate.startsWith("~/") ? path.join(os.homedir(), candidate.slice(2)) : candidate;
@@ -210,6 +211,7 @@ export function createRegistry(config?: AppConfig, google?: GoogleService) {
   if (config) registerMacTools(registry);
   if (config) registerHighImpactTools(registry, config);
   if (config) registerVisualComputerTool(registry, config);
+  if (config) registerCommunicationTools(registry, config);
   if (config && google) registerIntegrationTools(registry, config, google);
   if (config) registry.register(workflowTool(config, registry));
   return registry;

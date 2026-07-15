@@ -58,14 +58,14 @@ const userInput = z.object({
   pin: z.string().regex(/^\d{4,12}$/).optional(),
   notifyChannel: z.enum(["email", "sms", "none"]),
   notifyTo: z.string().trim().max(320).optional().or(z.literal("")),
-  model: z.enum(["gpt-5-nano", "gpt-5.4-nano", "gpt-5.4-mini"]),
+  model: z.enum(["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol"]),
   enabled: z.boolean().default(true)
 });
 
 const desktopSettingsInput = z.object({
   onboardingComplete: z.boolean().default(true),
   openaiApiKey: z.string().trim().max(300).optional().or(z.literal("")),
-  openaiModel: z.enum(["gpt-5-nano", "gpt-5.4-nano", "gpt-5.4-mini"]).default("gpt-5.4-nano"),
+  openaiModel: z.enum(["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol"]).default("gpt-5.6-luna"),
   twilioAccountSid: z.string().trim().regex(/^AC[a-fA-F0-9]{32}$/).optional().or(z.literal("")),
   twilioAuthToken: z.string().trim().max(200).optional().or(z.literal("")),
   twilioWebhookAuthToken: z.string().trim().max(200).optional().or(z.literal("")),
@@ -121,6 +121,9 @@ export async function createApp(appConfig: AppConfig = config, desktopRuntime?: 
   const server = createServer(app);
   const store = new TaskStore(appConfig.dataDir);
   await store.load();
+  for (const user of store.listUsers()) {
+    if (!["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol"].includes(user.model)) store.putUser({ ...user, model: appConfig.openai.model });
+  }
   const google = new GoogleService(appConfig);
   const tools = createRegistry(appConfig, google);
   const speech = new SpeechService(appConfig);

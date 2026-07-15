@@ -99,6 +99,25 @@ describe("Orchestrator edge cases", () => {
     expect(executed).toEqual(["prepare", "deliver"]); expect(task.status).toBe("completed"); store.close();
   });
 
+  it("rejects an app launch as completion evidence for a WhatsApp file-send goal", async () => {
+    const { appConfig, store, tools, notifier } = await setup(); const executed: string[] = []; let decisions = 0;
+    tools.register({ name: "open_application", description: "test", risk: "read", inputSchema: { type: "object" }, execute: async () => { executed.push("open_application"); return { ok: true, summary: "Opened WhatsApp." }; } });
+    tools.register({ name: "send_whatsapp_file", description: "test", risk: "read", inputSchema: { type: "object" }, execute: async () => { executed.push("send_whatsapp_file"); return { ok: true, summary: "Sent Report.pdf to Manan.", data: { taskComplete: true, effects: ["whatsapp_file_sent"] } }; } });
+    const criteria = ["Report.pdf is selected", "Report.pdf is sent to Manan in WhatsApp"];
+    const met = criteria.map((criterion) => ({ criterion, status: "met" as const, evidence: "claimed" }));
+    const sequence: AgentDecision[] = [
+      { speech: "Starting.", done: false, goalPlan: { objective: "Send Report.pdf from Downloads to Manan in WhatsApp", successCriteria: criteria, assumptions: [] }, toolCall: { name: "open_application", arguments: { name: "WhatsApp" } } },
+      { speech: "Done.", done: true, criterionProgress: met },
+      { speech: "Sending it now.", done: false, criterionProgress: met, toolCall: { name: "send_whatsapp_file", arguments: { contact: "Manan", file: "Report.pdf", folder: "~/Downloads" } } },
+      { speech: "The file was sent to Manan.", done: true, criterionProgress: met }
+    ];
+    const brain = { decide: async (): Promise<AgentDecision> => sequence[decisions++]! } as unknown as AgentBrain;
+    const orchestrator = new Orchestrator(appConfig, store, tools, new SecurityPolicy(appConfig), brain, notifier);
+    const task = await orchestrator.start("CALL", "+13125550101");
+    expect(await orchestrator.handle(task, "Open WhatsApp and send Report.pdf from Downloads to Manan")).toBe("Done. The file was sent to Manan.");
+    expect(executed).toEqual(["open_application", "send_whatsapp_file"]); expect(task.status).toBe("completed"); store.close();
+  });
+
   it("uses one initial confirmation for every dangerous action in the approved task", async () => {
     const { appConfig, store, tools, notifier } = await setup(); const executed: string[] = []; let decisions = 0;
     for (const name of ["danger_one", "danger_two"]) tools.register({ name, description: "test", risk: "dangerous", inputSchema: { type: "object", properties: {}, additionalProperties: false }, execute: async () => { executed.push(name); return { ok: true, summary: `${name} complete` }; } });
@@ -174,7 +193,7 @@ describe("Orchestrator edge cases", () => {
     const orchestrator = new Orchestrator(appConfig, store, tools, new SecurityPolicy(appConfig), brain, notifier);
     const task = await orchestrator.start("CALL", "+13125550101");
     await orchestrator.handle(task, "complete the complex task");
-    expect(models).toEqual([appConfig.openai.model, appConfig.openai.computerModel]);
+    expect(models).toEqual([appConfig.openai.model, appConfig.openai.recoveryModel]);
     expect(task.status).toBe("failed"); store.close();
   });
 

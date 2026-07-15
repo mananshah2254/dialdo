@@ -1,6 +1,6 @@
 {
   "name": "dialdo",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "A local-first voice agent that turns phone calls into secure computer actions.",
   "author": "DialDo",
@@ -79,12 +79,13 @@
     ],
     "extraResources": [
       { "from": "workflows.json", "to": "workflows.json" },
+      { "from": "build/icon.png", "to": "assets/appIcon.png" },
       { "from": "build/trayTemplate.png", "to": "assets/trayTemplate.png" },
       { "from": "vendor/cloudflared", "to": "cloudflared" }
     ],
     "mac": {
       "category": "public.app-category.productivity",
-      "icon": "build/icon.png",
+      "icon": "build/icon.icns",
       "hardenedRuntime": true,
       "gatekeeperAssess": false,
       "entitlements": "build/entitlements.mac.plist",

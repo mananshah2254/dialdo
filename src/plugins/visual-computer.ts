@@ -5,8 +5,8 @@ import path from "node:path";
 import { promisify } from "node:util";
 import type { AppConfig } from "../config.js";
 import { hasOpenAI, openAIEndpoint, openAIHeaders, responseText } from "../openai.js";
-import type { ToolDefinition } from "../types.js";
-import type { ToolRegistry } from "./registry.js";
+import type { ToolContext, ToolDefinition, ToolResult } from "../types.js";
+import { ToolRegistry } from "./registry.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -45,6 +45,7 @@ async function chooseAction(config: AppConfig, goal: string, screenshot: Buffer,
     headers: openAIHeaders(config, { "content-type": "application/json" }),
     body: JSON.stringify({
       model: config.openai.computerModel,
+      ...(config.openai.computerModel.startsWith("gpt-5.6-") ? { reasoning: { effort: "low" } } : {}),
       instructions: `You are operating the currently visible macOS desktop to complete one fixed user-authorized goal.
 Return one action only. Coordinates are normalized 0–1000 across the screenshot.
 Prefer keyboard navigation when reliable. Stop when complete or when blocked by login, password, CAPTCHA, payment, permission prompt, security settings, destructive action, or material ambiguity.
@@ -57,6 +58,7 @@ Use action=done with outcome=blocked or needs_clarification and a concise summar
         { type: "input_text", text: `Goal: ${goal}\nRecent actions:\n${history.slice(-8).join("\n") || "None"}\nInspect the screenshot and choose the next action.` },
         { type: "input_image", image_url: `data:image/png;base64,${screenshot.toString("base64")}`, detail: "high" }
       ] }],
+      max_output_tokens: 500,
       text: { format: { type: "json_schema", name: "desktop_action", strict: true, schema: {
         type: "object", additionalProperties: false,
         properties: {
@@ -88,6 +90,7 @@ async function verifyCompletion(config: AppConfig, goal: string, screenshot: Buf
     headers: openAIHeaders(config, { "content-type": "application/json" }),
     body: JSON.stringify({
       model: config.openai.computerModel,
+      ...(config.openai.computerModel.startsWith("gpt-5.6-") ? { reasoning: { effort: "none" } } : {}),
       instructions: `Independently verify whether a fixed desktop task is complete from the latest screenshot and action history.
 Be conservative. Complete requires visible evidence that the requested outcome exists, not merely that a button was clicked.
 An ordinary entertainment profile chooser is incomplete, not blocked. Use blocked for login, PIN, parental controls, CAPTCHA, payment, permission, security, destructive, or genuinely unresolved ambiguity screens. Otherwise use incomplete.`,
@@ -95,6 +98,7 @@ An ordinary entertainment profile chooser is incomplete, not blocked. Use blocke
         { type: "input_text", text: `Goal: ${goal}\nActions taken:\n${history.slice(-10).join("\n") || "None"}\nVerify the current visible outcome.` },
         { type: "input_image", image_url: `data:image/png;base64,${screenshot.toString("base64")}`, detail: "low" }
       ] }],
+      max_output_tokens: 400,
       text: { format: { type: "json_schema", name: "completion_check", strict: true, schema: {
         type: "object", additionalProperties: false,
         properties: {
@@ -235,4 +239,10 @@ export function registerVisualComputerTool(registry: ToolRegistry, config: AppCo
     }
   };
   registry.register(tool);
+}
+
+export async function executeVisualComputerTask(config: AppConfig, input: Record<string, unknown>, context: ToolContext): Promise<ToolResult> {
+  const registry = new ToolRegistry();
+  registerVisualComputerTool(registry, config);
+  return registry.get("visual_computer_task")!.execute(input, context);
 }

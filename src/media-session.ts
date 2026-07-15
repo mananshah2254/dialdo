@@ -23,9 +23,9 @@ export class MediaSession {
   private pendingMark?: { name: string; resolve: () => void; timer: NodeJS.Timeout };
   private readonly maxChunks = 1500;
   private readonly preRollChunks = 18;
-  private readonly speechStartMs = 120;
-  private readonly speechStopSilenceMs = 520;
-  private readonly confirmationStopSilenceMs = 280;
+  private readonly speechStartMs = 100;
+  private readonly speechStopSilenceMs = 420;
+  private readonly confirmationStopSilenceMs = 220;
   private readonly interruptStartMs = 180;
 
   constructor(private ws: { readyState: number; send(data: string): void; close?(code?: number, reason?: string): void }, private store: TaskStore, private orchestrator: Orchestrator, private speech: SpeechService) {}

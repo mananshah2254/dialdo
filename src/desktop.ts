@@ -99,6 +99,9 @@ async function loadSettings() {
     const encrypted = await readFile(settingsFile());
     if (!safeStorage.isEncryptionAvailable()) throw new Error("macOS secure storage is unavailable.");
     const loaded = { ...defaultDesktopSettings, ...JSON.parse(safeStorage.decryptString(encrypted)) } as DesktopSettings;
+    if (!["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol"].includes(loaded.openaiModel)) loaded.openaiModel = "gpt-5.6-luna";
+    loaded.openaiComputerModel = "gpt-5.6-terra";
+    loaded.openaiRecoveryModel = "gpt-5.6-sol";
     loaded.installationId ||= randomUUID(); loaded.deviceToken ||= randomBytes(32).toString("hex");
     return loaded;
   } catch (error) {
@@ -304,7 +307,9 @@ function createWindow(port: number) {
 
 function createTray() {
   const iconPath = app.isPackaged ? path.join(process.resourcesPath, "assets", "trayTemplate.png") : path.join(app.getAppPath(), "build", "trayTemplate.png");
-  const icon = nativeImage.createFromPath(iconPath); icon.setTemplateImage(true); tray = new Tray(icon);
+  const source = nativeImage.createFromPath(iconPath);
+  if (source.isEmpty()) throw new Error("The DialDo menu-bar icon could not be loaded.");
+  const icon = source.resize({ width: 18, height: 18, quality: "best" }); icon.setTemplateImage(true); tray = new Tray(icon);
   const refreshMenu = () => tray?.setContextMenu(Menu.buildFromTemplate([
     { label: "Open DialDo", click: showWindow },
     { label: "Open Setup", click: () => { showWindow(); void window?.webContents.executeJavaScript("document.querySelector('[data-view=setup]')?.click()", true); } },
@@ -318,6 +323,9 @@ function createTray() {
 
 app.whenReady().then(async () => {
   try {
+    const appIconPath = app.isPackaged ? path.join(process.resourcesPath, "assets", "appIcon.png") : path.join(app.getAppPath(), "build", "icon.png");
+    const appIcon = nativeImage.createFromPath(appIconPath);
+    if (!appIcon.isEmpty()) app.dock?.setIcon(appIcon);
     await prepareAppEnvironment();
     const [{ config }, { createApp }] = await Promise.all([import("./config.js"), import("./server.js")]);
     const home = app.getPath("home");

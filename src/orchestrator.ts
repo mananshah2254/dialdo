@@ -7,9 +7,10 @@ import type { Notifier } from "./notifier.js";
 import type { ToolRegistry } from "./plugins/registry.js";
 import type { SecurityPolicy } from "./security.js";
 import type { TaskStore } from "./store.js";
-import type { CriterionProgress, ExecutionRecord, GoalPlan, PlannerContext, TaskRecord, ToolResult } from "./types.js";
+import type { AgentDecision, CriterionProgress, ExecutionRecord, GoalPlan, PlannerContext, TaskRecord, ToolResult } from "./types.js";
 import type { UserProfile } from "./types.js";
 import { addUsage } from "./cost.js";
+import { compactResultEvidence, completionAudit, effectsForToolResult, requiredOutcomesForRequest } from "./completion.js";
 
 type ExecutedAction = { name: string; input: Record<string, unknown> };
 type ProgressCallback = (speech: string) => Promise<void>;
@@ -43,6 +44,7 @@ export function describeAction(name: string, input: Record<string, unknown>) {
   if (name === "open_item") return `open ${path.basename(shortValue(input.target))}`;
   if (name === "send_email") return `send an email to ${shortValue(input.to, "the recipient")}`;
   if (name === "send_sms") return `text ${shortValue(input.to, "your phone")}`;
+  if (name === "send_whatsapp_file") return `send ${path.basename(shortValue(input.file, "the requested file"))} to ${shortValue(input.contact, "the WhatsApp contact")}`;
   if (name === "create_calendar_event") return `create “${shortValue(input.summary, "the event")}" on your calendar`;
   if (name === "upload_google_drive") return `upload ${path.basename(shortValue(input.path))} to Google Drive`;
   if (name === "summarize_document") return input.openSource || input.openOutput
@@ -91,17 +93,22 @@ function completionSpeech(speech: string) {
 function isNoSpeech(text: string) { return !text.trim() || /^\[?(noise|silence|inaudible|music)\]?\.?$/i.test(text.trim()); }
 
 function fallbackGoal(task: TaskRecord): GoalPlan {
-  const objective = [...task.transcript].reverse().find((line) =>
+  const objective = originalTaskRequest(task);
+  return { objective, successCriteria: [`The requested outcome is complete: ${objective}`], assumptions: [] };
+}
+
+function originalTaskRequest(task: TaskRecord) {
+  return [...task.transcript].reverse().find((line) =>
     line.speaker === "caller" &&
     line.text !== "[PIN REDACTED]" &&
     !/^(confirm|confirmed|yes|cancel|never\s*mind)[.! ]*$/i.test(line.text.trim())
   )?.text || task.title || "Complete the requested task";
-  return { objective, successCriteria: [`The requested outcome is complete: ${objective}`], assumptions: [] };
 }
 
-function plannerContext(goal: GoalPlan, history: ExecutionRecord[], failureCount: number, criterionProgress: CriterionProgress[] = []): PlannerContext {
+function plannerContext(goal: GoalPlan, originalRequest: string, history: ExecutionRecord[], failureCount: number, criterionProgress: CriterionProgress[] = []): PlannerContext {
   return {
-    goal,
+    goal, originalRequest,
+    requiredOutcomes: requiredOutcomesForRequest(`${originalRequest}\n${goal.objective}\n${goal.successCriteria.join("\n")}`),
     executionLedger: history,
     remainingActions: Math.max(0, MAX_ACTIONS - history.length),
     failureCount,
@@ -110,14 +117,16 @@ function plannerContext(goal: GoalPlan, history: ExecutionRecord[], failureCount
 }
 
 function recoveryModel(model: string, config: AppConfig, recoveryNeeded: boolean) {
-  return recoveryNeeded && /nano/i.test(model) ? config.openai.computerModel : model;
+  return recoveryNeeded ? config.openai.recoveryModel : model;
 }
 
 export function initialPlanningModel(utterance: string, model: string, config: AppConfig) {
-  if (!/nano/i.test(model)) return model;
+  const effective = ["gpt-5-nano", "gpt-5.4-nano", "gpt-5.4-mini"].includes(model) ? config.openai.model : model;
   const actionVerbs = utterance.match(/\b(open|find|search|read|summarize|create|save|write|send|email|message|schedule|download|upload|play|close|clear|lock|check|run|launch|move|copy|rename)\b/gi) ?? [];
-  const chained = actionVerbs.length >= 2 && /\b(and|then|after|before|if|otherwise|also)\b/i.test(utterance);
-  return chained ? config.openai.computerModel : model;
+  const chained = actionVerbs.length >= 2 && /\b(and|then|after|before|if|otherwise|else|also|with|from|to)\b/i.test(utterance);
+  const complex = chained || /\b(attach|workflow|research|compare|summarize|latest episode|progress bar|if not|otherwise)\b/i.test(utterance);
+  if (!complex || /(?:terra|sol)$/i.test(effective)) return effective;
+  return config.openai.computerModel;
 }
 
 function confirmsReversibleRestatement(utterance: string, pending: { name: string; arguments: Record<string, unknown>; plan?: GoalPlan }) {
@@ -251,7 +260,7 @@ export class Orchestrator {
     if (/\b(status|did it work|what happened)\b/i.test(utterance) && task.result) return this.speak(task, task.result.summary);
 
     try {
-      const preferredModel = user?.model ?? this.config.openai.model;
+      const preferredModel = initialPlanningModel("", user?.model ?? this.config.openai.model, this.config);
       const model = initialPlanningModel(utterance, preferredModel, this.config);
       if (model !== preferredModel) this.store.audit(task.id, "planner_escalated", { reason: "chained_request", from: preferredModel, to: model });
       const decision = await this.brain.decide(task, utterance, undefined, model);
@@ -342,12 +351,15 @@ export class Orchestrator {
       preferredEmail: user?.notifyTo?.includes("@") ? user.notifyTo : undefined
     }); }
     catch (error) { result = { ok: false, summary: (error as Error).message }; }
-    const currentHistory: ExecutionRecord[] = [...history, { name, input, ok: result.ok, summary: result.summary }];
+    const currentHistory: ExecutionRecord[] = [...history, {
+      name, input, ok: result.ok, summary: result.summary,
+      effects: effectsForToolResult(name, input, result), evidence: compactResultEvidence(result)
+    }];
     const currentFailures = failureCount + (result.ok ? 0 : 1);
     task.result = result;
     task.status = "running";
     this.store.audit(task.id, "tool_finished", { name, ok: result.ok, summary: result.summary });
-    const model = user?.model ?? this.config.openai.model;
+    const model = initialPlanningModel("", user?.model ?? this.config.openai.model, this.config);
     const resultData = result.data as { usage?: { input_tokens?: number; output_tokens?: number }; usageModel?: string; terminalFailure?: boolean } | undefined;
     if (resultData?.usage) task.usage = addUsage(task.usage, {
       inputTokens: resultData.usage.input_tokens ?? 0,
@@ -364,8 +376,9 @@ export class Orchestrator {
       return this.finish(task, "failed", `I couldn't complete that after ${MAX_FAILURES} different attempts. ${result.summary}`);
     }
     const activePlan = plan ?? fallbackGoal(task);
+    const originalRequest = originalTaskRequest(task);
     let currentCriterionProgress = mergeCriterionProgress(activePlan, criterionProgress);
-    let context = plannerContext(activePlan, currentHistory, currentFailures, currentCriterionProgress);
+    let context = plannerContext(activePlan, originalRequest, currentHistory, currentFailures, currentCriterionProgress);
     let plannerResult: ToolResult = {
       ...result,
       data: {
@@ -373,21 +386,18 @@ export class Orchestrator {
         criterionProgress: currentCriterionProgress, remainingActions: context.remainingActions, failureCount: currentFailures
       }
     };
-    let decision;
+    let decision: AgentDecision;
     try {
       const planningModel = recoveryModel(model, this.config, currentFailures > 0);
       if (planningModel !== model) this.store.audit(task.id, "planner_escalated", { reason: "tool_failure", from: model, to: planningModel });
       decision = await this.brain.decide(task, "Evaluate every goal criterion from direct evidence. Choose one distinct next action only if required; otherwise report the outcome.", plannerResult, planningModel, context);
       task.usage = addUsage(task.usage, decision.usage, planningModel);
       currentCriterionProgress = mergeCriterionProgress(activePlan, currentCriterionProgress, decision.criterionProgress);
-      context = plannerContext(activePlan, currentHistory, currentFailures, currentCriterionProgress);
+      context = plannerContext(activePlan, originalRequest, currentHistory, currentFailures, currentCriterionProgress);
       this.store.audit(task.id, "criteria_assessed", { progress: currentCriterionProgress });
     } catch (error) {
       this.store.audit(task.id, "replanning_failed", { message: (error as Error).message.slice(0, 500) });
-      task.status = result.ok ? "completed" : "failed";
-      await this.store.put(task);
-      this.authorizedTasks.delete(task.id);
-      return this.speak(task, result.ok ? completionSpeech(result.summary) : `I couldn't finish that. ${result.summary}`);
+      return this.finish(task, "failed", `I couldn't verify the complete task. ${result.summary}`);
     }
     let repeatReplans = 0;
     while (decision.toolCall) {
@@ -395,8 +405,7 @@ export class Orchestrator {
       const repeated = currentHistory.find((action) => actionFingerprint(action) === actionFingerprint(nextAction));
       if (!repeated) break;
       if (repeatReplans >= MAX_REPEAT_REPLANS) {
-        const verifiedComplete = currentCriterionProgress.length === activePlan.successCriteria.length
-          && currentCriterionProgress.every((item) => item.status === "met");
+        const verifiedComplete = completionAudit(originalRequest, activePlan, currentHistory, currentCriterionProgress).ok;
         const message = verifiedComplete
           ? (decision.speech || repeated.summary || "The requested outcome is complete.")
           : `I couldn't verify the requested outcome. ${repeated.summary}`;
@@ -418,11 +427,51 @@ export class Orchestrator {
         decision = await this.brain.decide(task, "Do not repeat an action from the ledger. Select a distinct recovery only when needed, or finish with the verified outcome.", plannerResult, planningModel, context);
         task.usage = addUsage(task.usage, decision.usage, planningModel);
         currentCriterionProgress = mergeCriterionProgress(activePlan, currentCriterionProgress, decision.criterionProgress);
-        context = plannerContext(activePlan, currentHistory, currentFailures, currentCriterionProgress);
+        context = plannerContext(activePlan, originalRequest, currentHistory, currentFailures, currentCriterionProgress);
         this.store.audit(task.id, "criteria_assessed", { progress: currentCriterionProgress });
       } catch (error) {
         this.store.audit(task.id, "replanning_failed", { message: (error as Error).message.slice(0, 500) });
-        return this.finish(task, result.ok ? "completed" : "failed", result.ok ? result.summary : `I couldn't finish that. ${result.summary}`);
+        return this.finish(task, "failed", `I couldn't verify the complete task. ${result.summary}`);
+      }
+    }
+    let completionReplans = 0;
+    while (true) {
+      const audit = completionAudit(originalRequest, activePlan, currentHistory, currentCriterionProgress);
+      const repeated = decision.toolCall ? currentHistory.find((action) => actionFingerprint(action) === actionFingerprint({ name: decision.toolCall!.name, input: decision.toolCall!.arguments })) : undefined;
+      if (decision.toolCall && !repeated) break;
+      if (!decision.toolCall && audit.ok) break;
+      if (!decision.toolCall && currentCriterionProgress.some((criterion) => criterion.status === "blocked")) {
+        return this.finish(task, "failed", decision.speech || `I couldn't finish that. ${currentCriterionProgress.find((criterion) => criterion.status === "blocked")?.evidence ?? result.summary}`);
+      }
+      if (repeated && audit.ok) { decision = { ...decision, done: true, toolCall: undefined }; break; }
+      if (completionReplans >= MAX_REPEAT_REPLANS) {
+        const missing = audit.explanation.slice(0, 2).join("; ") || "the requested result has no direct completion evidence";
+        return this.finish(task, "failed", `I couldn't verify the complete task: ${missing}.`);
+      }
+      completionReplans += 1;
+      const reason = repeated
+        ? `The proposed ${repeated.name} action already ${repeated.ok ? "succeeded" : "failed"} and cannot be repeated.`
+        : `Completion was rejected because evidence is still missing for: ${audit.explanation.join("; ")}.`;
+      this.store.audit(task.id, "completion_rejected", { attempt: completionReplans, missing: audit.missing, unmetCriteria: audit.unmetCriteria, repeated: repeated?.name });
+      plannerResult = {
+        ok: false,
+        summary: `${reason} Choose one distinct action that produces the missing outcome, or report a genuine blocker.`,
+        data: {
+          executionLedger: currentHistory, goalPlan: activePlan, criterionProgress: currentCriterionProgress,
+          engineAudit: audit, remainingActions: context.remainingActions, failureCount: currentFailures
+        }
+      };
+      try {
+        const planningModel = recoveryModel(model, this.config, true);
+        if (planningModel !== model) this.store.audit(task.id, "planner_escalated", { reason: "completion_recovery", from: model, to: planningModel });
+        decision = await this.brain.decide(task, "The task is not complete. Use the durable request and ledger to perform one distinct action that proves the missing outcome.", plannerResult, planningModel, context);
+        task.usage = addUsage(task.usage, decision.usage, planningModel);
+        currentCriterionProgress = mergeCriterionProgress(activePlan, currentCriterionProgress, decision.criterionProgress);
+        context = plannerContext(activePlan, originalRequest, currentHistory, currentFailures, currentCriterionProgress);
+        this.store.audit(task.id, "criteria_assessed", { progress: currentCriterionProgress });
+      } catch (error) {
+        this.store.audit(task.id, "replanning_failed", { message: (error as Error).message.slice(0, 500) });
+        return this.finish(task, "failed", `I couldn't verify the complete task. ${result.summary}`);
       }
     }
     if (decision.toolCall && currentHistory.length < MAX_ACTIONS) {
@@ -444,15 +493,15 @@ export class Orchestrator {
       return this.execute(task, nextTool.name, decision.toolCall.arguments, user, step + 1, currentHistory, activePlan, currentFailures, currentCriterionProgress);
     }
     if (decision.toolCall && currentHistory.length >= MAX_ACTIONS) return this.finish(task, "failed", "I stopped at twelve actions to prevent a loop.");
-    const assessed = currentCriterionProgress.length > 0;
-    const goalComplete = assessed ? currentCriterionProgress.every((item) => item.status === "met") : result.ok;
+    const finalAudit = completionAudit(originalRequest, activePlan, currentHistory, currentCriterionProgress);
+    const goalComplete = finalAudit.ok && (currentCriterionProgress.length > 0 || result.ok);
     task.status = goalComplete ? "completed" : "failed";
     await this.store.put(task);
     this.authorizedTasks.delete(task.id);
     void this.notifier.send(task, user).catch((error) => { task.error = `Notification failed: ${(error as Error).message}`; void this.store.put(task); });
     const finalSpeech = goalComplete
       ? (decision.speech || result.summary)
-      : /\b(couldn['’]?t|failed|unable|error|blocked|not)\b/i.test(decision.speech) ? decision.speech : `I couldn't finish that. ${result.summary}`;
+      : /\b(couldn['’]?t|failed|unable|error|blocked|not)\b/i.test(decision.speech) ? decision.speech : `I couldn't finish that. ${finalAudit.explanation[0] ?? result.summary}`;
     return this.speak(task, goalComplete ? completionSpeech(finalSpeech) : finalSpeech);
   }
 

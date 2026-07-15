@@ -158,7 +158,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
       let requestBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body ?? "");
       if (target === "responses") {
         const payload = JSON.parse(requestBody.toString("utf8")) as Record<string, unknown>;
-        const allowedModels = new Set(["gpt-5-nano", "gpt-5.4-nano", "gpt-5.4-mini"]);
+        const allowedModels = new Set(["gpt-5-nano", "gpt-5.4-nano", "gpt-5.4-mini", "gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol"]);
         if (!allowedModels.has(String(payload.model ?? ""))) return res.status(400).json({ error: "This model is not enabled for managed devices." });
         if (Array.isArray(payload.tools) && payload.tools.some((tool) => {
           const type = tool && typeof tool === "object" ? String((tool as Record<string, unknown>).type ?? "") : "";

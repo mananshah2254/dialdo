@@ -60,7 +60,7 @@ describe("MediaSession barge-in", () => {
     for (let index = 0; index < 15; index += 1) await session.onMessage(silence);
     for (let index = 0; index < 10; index += 1) await session.onMessage(speechFrame);
     for (let index = 0; index < 43; index += 1) await session.onMessage(silence);
-    expect(capturedBytes).toBeGreaterThanOrEqual(48 * 160);
+    expect(capturedBytes).toBeGreaterThanOrEqual(44 * 160);
     expect(handled).toEqual(["Open Chrome"]);
   });
 
