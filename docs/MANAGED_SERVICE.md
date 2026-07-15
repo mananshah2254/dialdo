@@ -61,7 +61,7 @@ The central API exposes only these product-specific operations:
 2. They enter only the owner-issued access code, the exact phone number allowed to call, and a spoken PIN, then accept the concise transcription and number-charge notice. They never see the gateway address or the Twilio and OpenAI keys.
 3. One click derives the caller's North American area code when available (otherwise using the service default), uses the local macOS account name and home folder, selects the managed gateway and low-cost model, enables SMS completion notifications and launch at login, enrolls the Mac, and claims a dedicated number. It reuses any safe unassigned owned number before purchasing and falls back to another available US number when the preferred area has no inventory.
 4. Number assignment is idempotent per device, so retries do not buy another number.
-5. The final screen opens Accessibility, App Management, Screen Recording, and optional Full Disk Access. Apple requires the person at the Mac to approve these; no legitimate installer can bypass that interaction.
+5. The final screen guides the user through Accessibility, Application Control (Automation), Screen Recording, and optional Full Disk Access in the correct order. Apple requires the person at the Mac to approve these; no legitimate installer can bypass that interaction. App Management is separate and macOS requests it only when an approved task actually modifies an installed app bundle.
 6. DialDo restarts, opens its outbound relay, and becomes reachable at the assigned number while the Mac is awake, online, and logged in.
 
 ## Production boundaries

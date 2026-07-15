@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="DialDo">
+  <rect width="64" height="64" rx="17" fill="#181713"/>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="none" stroke="#fff8eb" stroke-opacity=".11"/>
+  <path d="M19 16v32h11.5C41 48 48 41.7 48 32s-7-16-17.5-16H19Z" fill="none" stroke="#ff6040" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M25 32h3l2.4-4.2 3.7 8.4 2.6-4.2h3.5" fill="none" stroke="#fff8eb" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="47" cy="47" r="6" fill="#d7ff43" stroke="#181713" stroke-width="2.5"/>
+  <path d="m44.5 47 1.8 1.8 3.4-4" fill="none" stroke="#181713" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

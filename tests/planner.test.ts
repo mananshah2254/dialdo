@@ -1,14 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { AgentBrain, wantsFirstYoutubeResult } from "../src/agent.js";
-import { conciseSpeech, parseApplicationDownloadRequest, parseBulkOpenRequest, parseConditionalStatusCheck, parseEmergencyLockdown, parseGoalAdvance, parseGoalDefinition, parseNetflixPlayRequest, parsePdfSummaryRequest, parseWorkflowRequest, parseYoutubePlayRequest } from "../src/agent.js";
+import { conciseSpeech, parseApplicationDownloadRequest, parseBulkOpenRequest, parseConditionalStatusCheck, parseEmergencyLockdown, parseGoalAdvance, parseGoalDefinition, parseNetflixPlayRequest, parsePdfSummaryRequest, parseWorkflowRequest, parseYoutubePlayRequest, selectRelevantTools } from "../src/agent.js";
 import { actionFingerprint, describeAction, initialPlanningModel } from "../src/orchestrator.js";
 import { config } from "../src/config.js";
 import { responseText } from "../src/openai.js";
 import { ToolRegistry } from "../src/plugins/registry.js";
 import { visualActionFingerprint } from "../src/plugins/visual-computer.js";
 import type { TaskRecord } from "../src/types.js";
+import type { ToolDefinition } from "../src/types.js";
 
 describe("planner loop safety", () => {
+  it("sends only relevant capabilities to common planning requests", () => {
+    const names = ["open_application", "open_web_page", "find_files", "inspect_desktop_state", "run_workflow", "summarize_document", "read_document", "send_email", "create_calendar_event", "play_youtube", "macos_system_control", "visual_computer_task"];
+    const tools = names.map((name) => ({ name, description: name, risk: "read", inputSchema: {}, execute: async () => ({ ok: true, summary: "done" }) })) as ToolDefinition[];
+    const selected = selectRelevantTools(tools, "Find the Q3 PDF, summarize it, and email the result to my boss").map((tool) => tool.name);
+    expect(selected).toContain("summarize_document"); expect(selected).toContain("send_email");
+    expect(selected).not.toContain("play_youtube"); expect(selected).not.toContain("macos_system_control");
+    expect(selectRelevantTools(tools, "Handle that for me")).toHaveLength(tools.length);
+  });
   it("recognizes requests to play the first YouTube result", () => {
     expect(wantsFirstYoutubeResult("Go to YouTube, search for football streams, and play the first stream")).toBe(true);
     expect(parseYoutubePlayRequest("Go to YouTube, search for football streams, and play the first stream")).toBe("football streams");

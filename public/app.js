@@ -111,6 +111,7 @@ function render() {
     ["Screen recording", state.permissions?.screenRecording, "Visual fallback" ]
   ];
   $("#permissionGrid").innerHTML = permissions.map(([name, ok, detail]) => `<div class="permission-item ${ok ? "ok" : ""}"><i></i><div><b>${escapeHtml(name)}</b><small>${ok ? "Ready" : ok === null ? "Approve in Settings" : "Permission needed"} · ${escapeHtml(detail)}</small></div></div>`).join("");
+  renderPermissionGuide();
   $("#nodeExecutable").textContent = state.permissions?.nodeExecutable ? `Grant access to: ${state.permissions.nodeExecutable}` : "Checking the local service executable…";
   $("#desktopSetupCard").hidden = !state.desktop?.isDesktopApp;
   renderSetupSummary(users);
@@ -216,16 +217,31 @@ document.querySelectorAll("[data-tool-filter]").forEach((button) => button.addEv
   document.querySelectorAll("[data-tool-filter]").forEach((item) => item.classList.toggle("active", item === button));
   renderTools();
 }));
-document.querySelectorAll("[data-permission]").forEach((button) => button.addEventListener("click", async () => {
+async function requestPermission(pane) {
   try {
-    const result = await api("/api/permissions/open", { method: "POST", body: JSON.stringify({ pane: button.dataset.permission }) });
+    const result = await api("/api/permissions/open", { method: "POST", body: JSON.stringify({ pane }) });
     const labels = { accessibility: "Accessibility", automation: "Application Control", screenRecording: "Screen Recording", fullDisk: "Full Disk Access" };
-    const granted = button.dataset.permission === "accessibility" ? result.accessibility
-      : button.dataset.permission === "automation" ? result.automation
-      : button.dataset.permission === "screenRecording" ? result.screenRecording : false;
-    notify(granted ? `${labels[button.dataset.permission]} is enabled.` : `Approve DialDo in ${labels[button.dataset.permission] || "System Settings"}, then return here.`);
+    const granted = pane === "accessibility" ? result.accessibility : pane === "automation" ? result.automation : pane === "screenRecording" ? result.screenRecording : false;
+    notify(granted ? `${labels[pane]} is enabled.` : `Approve DialDo in ${labels[pane] || "System Settings"}, then return here.`);
     setTimeout(refresh, 1500);
   } catch (error) { notify(error.message, true); }
+}
+
+function renderPermissionGuide() {
+  const recommended = [["accessibility", state.permissions?.accessibility], ["automation", state.permissions?.automation], ["screenRecording", state.permissions?.screenRecording]];
+  const completed = recommended.filter(([, ready]) => ready === true).length;
+  const next = recommended.find(([, ready]) => ready !== true)?.[0];
+  document.querySelectorAll("[data-permission-progress]").forEach((node) => { node.textContent = `${completed} of ${recommended.length} recommended permissions ready`; });
+  document.querySelectorAll("[data-permission-guide]").forEach((button) => {
+    button.dataset.nextPermission = next || "";
+    button.disabled = !next;
+    button.textContent = next ? `${completed ? "Continue" : "Start"} access setup` : "Recommended access ready";
+  });
+}
+
+document.querySelectorAll("[data-permission]").forEach((button) => button.addEventListener("click", () => requestPermission(button.dataset.permission)));
+document.querySelectorAll("[data-permission-guide]").forEach((button) => button.addEventListener("click", () => {
+  if (button.dataset.nextPermission) void requestPermission(button.dataset.nextPermission);
 }));
 
 function callerAreaCode(value) {
@@ -487,6 +503,7 @@ function renderOnboardingPermissionState() {
   $("#setupPermissionFiles").className = homeFolders ? "ready" : "needed";
   $("#setupPermissionScreen").textContent = state.permissions?.screenRecording ? "Ready" : "Recommended";
   $("#setupPermissionScreen").className = state.permissions?.screenRecording ? "ready" : "needed";
+  renderPermissionGuide();
 }
 
 function setOnboardingStep(step) {

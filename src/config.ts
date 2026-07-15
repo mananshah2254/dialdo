@@ -28,6 +28,7 @@ const schema = z.object({
   OPENAI_COMPUTER_MODEL: z.string().default("gpt-5.4-mini"),
   SPEECH_PROVIDER: z.enum(["openai", "local"]).default("openai"),
   OPENAI_TRANSCRIBE_MODEL: z.string().default("gpt-4o-transcribe"),
+  OPENAI_FAST_TRANSCRIBE_MODEL: z.string().default("gpt-4o-mini-transcribe"),
   OPENAI_TTS_MODEL: z.string().default("tts-1"),
   OPENAI_TTS_VOICE: z.string().default("alloy"),
   LOCAL_WHISPER_COMMAND: z.string().optional(),
@@ -70,7 +71,8 @@ export const config = {
   },
   openai: {
     apiKey: env.OPENAI_API_KEY, model: env.OPENAI_MODEL, computerModel: env.OPENAI_COMPUTER_MODEL,
-    transcribeModel: env.OPENAI_TRANSCRIBE_MODEL, ttsModel: env.OPENAI_TTS_MODEL, ttsVoice: env.OPENAI_TTS_VOICE
+    transcribeModel: env.OPENAI_TRANSCRIBE_MODEL, fastTranscribeModel: env.OPENAI_FAST_TRANSCRIBE_MODEL,
+    ttsModel: env.OPENAI_TTS_MODEL, ttsVoice: env.OPENAI_TTS_VOICE
   },
   speech: {
     provider: env.SPEECH_PROVIDER, whisperCommand: env.LOCAL_WHISPER_COMMAND,

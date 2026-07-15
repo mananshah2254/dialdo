@@ -23,6 +23,10 @@ function transcriptionPrompt(hints: TranscriptionHints) {
   return `${previous ? `Previous caller command: ${previous}. ` : ""}Vocabulary: ${TRANSCRIPTION_VOCABULARY}. Preserve filenames, names, numbers, negation, and natural punctuation.`;
 }
 
+export function transcriptionModelForHints(config: AppConfig, hints: TranscriptionHints) {
+  return hints.pinMode || hints.confirmationMode ? config.openai.fastTranscribeModel : config.openai.transcribeModel;
+}
+
 export function cleanTranscription(text: string, prompt = "", confidence?: number, previousText = ""): TranscriptionResult {
   const clean = String(text ?? "").replace(/\s+/g, " ").trim();
   const normalized = normalizedText(clean);
@@ -81,13 +85,13 @@ export class SpeechService {
     if (this.config.speech.provider === "local") return { text: await this.localTranscribe(wav) };
     if (!hasOpenAI(this.config)) throw new Error("Cloud transcription is not configured.");
     const prompt = transcriptionPrompt(hints);
+    const model = transcriptionModelForHints(this.config, hints);
     const form = new FormData();
-    form.append("model", this.config.openai.transcribeModel);
+    form.append("model", model);
     form.append("language", "en");
     form.append("prompt", prompt);
     form.append("response_format", "json");
     form.append("temperature", "0");
-    form.append("chunking_strategy", "auto");
     form.append("include[]", "logprobs");
     form.append("file", new Blob([wav], { type: "audio/wav" }), "utterance.wav");
     const response = await fetch(openAIEndpoint(this.config, "audio/transcriptions"), {
@@ -100,7 +104,7 @@ export class SpeechService {
     const result = cleanTranscription(String(body.text ?? ""), prompt, confidence, hints.confirmationMode ? "" : hints.previousText);
     logger.debug({
       audioMs: Math.round(mulaw.length / 8), averageAmplitude: Math.round(averageAmplitude(mulaw)),
-      confidence: result.confidence, rejectedReason: result.rejectedReason, model: this.config.openai.transcribeModel
+      confidence: result.confidence, rejectedReason: result.rejectedReason, model
     }, "phone audio transcribed");
     return result;
   }

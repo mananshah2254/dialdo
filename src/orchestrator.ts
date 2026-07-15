@@ -65,7 +65,22 @@ export function describeAction(name: string, input: Record<string, unknown>) {
 
 function taskConfirmationPrompt(task: TaskRecord, plan: GoalPlan | undefined, name: string, input: Record<string, unknown>) {
   const objective = (plan?.objective || fallbackGoal(task).objective || describeAction(name, input)).trim();
-  return `Confirm: ${conciseSpeech(objective, 10)} Say yes or cancel.`;
+  return `Confirm ${conciseSpeech(objective, 8)}? Say yes or cancel.`;
+}
+
+async function finishWithDelayedProgress(execution: Promise<string>, onProgress: ProgressCallback, delayMs = 900) {
+  let progress: Promise<void> | undefined;
+  const timer = setTimeout(() => { progress = onProgress("Working.").catch(() => undefined); }, delayMs);
+  try {
+    const reply = await execution;
+    clearTimeout(timer);
+    if (progress) await progress;
+    return reply;
+  } catch (error) {
+    clearTimeout(timer);
+    if (progress) await progress;
+    throw error;
+  }
 }
 
 function completionSpeech(speech: string) {
@@ -214,8 +229,7 @@ export class Orchestrator {
         this.store.audit(task.id, "task_authorized", { objective, firstTool: pending.name, inferredRestatement });
         const execution = this.execute(task, pending.name, pending.arguments, user, pending.step, pending.history, pending.plan, pending.failureCount, pending.criterionProgress);
         if (!onProgress) return execution;
-        const [reply] = await Promise.all([execution, onProgress("On it.").catch(() => undefined)]);
-        return reply;
+        return finishWithDelayedProgress(execution, onProgress);
       }
       if (!this.policy.supersedesPending(utterance)) return this.speak(task, taskConfirmationPrompt(task, pending.plan, pending.name, pending.arguments));
       this.pending.delete(task.id); task.status = "listening";

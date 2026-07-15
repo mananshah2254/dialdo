@@ -12,7 +12,7 @@
 <body>
   <div class="ambient one"></div><div class="ambient two"></div>
   <aside>
-    <div class="brand"><span class="brandmark" aria-hidden="true"><i></i><i></i><i></i></span><div><strong>DialDo</strong><small>SAY IT. DONE.</small></div></div>
+    <div class="brand"><span class="brandmark"><img src="/dialdo-mark.svg" alt="" /></span><div><strong>DialDo</strong><small>SAY IT. DONE.</small></div></div>
     <nav>
       <button class="nav active" data-view="home"><span>⌁</span> Command center</button>
       <button class="nav" data-view="calls"><span>✆</span> Call history</button>
@@ -128,7 +128,8 @@
       <article class="card permission-card">
         <div><p class="eyebrow">ALLOW MAC CONTROL</p><h3>Computer permissions</h3><p>Apple requires you to approve these locally. Start with Accessibility and Application Control; add Screen Recording for visual tasks.</p></div>
         <div id="permissionGrid" class="permission-grid"></div>
-        <div class="permission-actions"><button class="secondary" data-permission="accessibility">Enable Accessibility</button><button class="secondary" data-permission="automation">Enable Application Control</button><button class="secondary" data-permission="screenRecording">Enable Screen Recording</button><button class="secondary" data-permission="fullDisk">Open Full Disk Access</button></div>
+        <div class="permission-guide"><button type="button" class="primary" data-permission-guide>Continue access setup</button><small data-permission-progress>0 of 3 recommended permissions ready</small></div>
+        <div class="permission-actions"><button class="secondary" data-permission="accessibility">Accessibility</button><button class="secondary" data-permission="automation">Application Control</button><button class="secondary" data-permission="screenRecording">Screen Recording</button><button class="secondary" data-permission="fullDisk">Full Disk Access · optional</button></div>
         <small id="nodeExecutable" hidden></small>
       </article>
       <article class="card integration-card"><div><span class="integration-icon">G</span><div><small>OPTIONAL INTEGRATION</small><h3>Email & calendar</h3><p>Connect Google to send email, attach files, and create calendar events.</p></div></div><a id="googleConnect" href="/auth/google/start">Connect Google</a></article>
@@ -194,7 +195,7 @@
   <dialog id="onboardingDialog" class="onboarding-modal">
     <form id="onboardingForm">
       <div class="onboarding-side">
-        <div class="onboarding-logo"><span class="brandmark" aria-hidden="true"><i></i><i></i><i></i></span><div><strong>DialDo</strong><small>VOICE → ACTION</small></div></div>
+        <div class="onboarding-logo"><span class="brandmark"><img src="/dialdo-mark.svg" alt="" /></span><div><strong>DialDo</strong><small>VOICE → ACTION</small></div></div>
         <div class="setup-progress"><button type="button" data-onboarding-step="0" class="active"><i>1</i><span>Activate<small>Code, caller & PIN</small></span></button><button type="button" data-onboarding-step="1"><i>2</i><span>Mac access<small>Apple permissions</small></span></button></div>
         <div class="onboarding-private"><b>No provider keys on this Mac</b><p>The gateway, Twilio routing, OpenAI access, model, workspace, and startup settings are configured automatically.</p></div>
       </div>
@@ -216,6 +217,7 @@
         <section class="onboarding-panel" data-panel="1">
           <p class="eyebrow">PHONE AGENT CONNECTED</p><h2>Your number is ready.</h2><p class="onboarding-lead">DialDo has configured the gateway, caller allowlist, PIN, home-folder workspace, low-cost model, SMS completion notifications, and launch at login.</p>
           <div class="assigned-number"><small>YOUR PERSONAL DIALDO NUMBER</small><strong id="setupPersonalNumber">Connecting…</strong><button id="copySetupNumber" type="button" class="secondary">Copy number</button></div>
+          <div class="guided-access"><div><b>Approve the next required permission</b><p>DialDo opens each Apple setting in order. Return here and click Continue for the next one.</p></div><button type="button" class="primary" data-permission-guide>Start access setup</button><small data-permission-progress>0 of 3 recommended permissions ready</small></div>
           <div class="permission-wizard"><article><div><b>Accessibility <span id="setupPermissionAccessibility">Required</span></b><p>Allows app control, typing, clicking, brightness, and lock actions.</p></div><button type="button" class="secondary" data-permission="accessibility">Enable</button></article><article><div><b>Application Control <span id="setupPermissionAppManagement">Required</span></b><p>Asks macOS to let DialDo control Finder and supported applications.</p></div><button type="button" class="secondary" data-permission="automation">Enable</button></article><article><div><b>Screen Recording <span id="setupPermissionScreen">Recommended</span></b><p>Registers DialDo and allows visual verification when ordinary automation is insufficient.</p></div><button type="button" class="secondary" data-permission="screenRecording">Enable</button></article><article><div><b>Full Disk Access <span id="setupPermissionFiles">Recommended</span></b><p>Allows tasks involving protected files outside ordinary home folders.</p></div><button type="button" class="secondary" data-permission="fullDisk">Open Settings</button></article></div>
           <div class="restart-note"><b>Apple requires these clicks</b><p>macOS does not let any installer approve control permissions for itself. Grant what you need, return here, and DialDo will restart automatically.</p></div>
         </section>

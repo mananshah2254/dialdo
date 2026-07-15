@@ -18,6 +18,16 @@ describe("macOS desktop distribution", () => {
     const publicValue = publicDesktopSettings(settings, true); expect(publicValue).not.toHaveProperty("openaiApiKey"); expect(publicValue).not.toHaveProperty("cloudflareTunnelToken"); expect(publicValue.tunnelTokenConfigured).toBe(true);
   });
 
+  it("keeps a fresh installation offline until managed enrollment completes", () => {
+    const fresh = { ...defaultDesktopSettings, installationId: "12345678-1234-4234-8234-123456789012", deviceToken: "a".repeat(64) };
+    const environment = desktopEnvironment(fresh, { dataDir: "/data", workflowsFile: "/workflows.json" });
+    expect(environment).not.toHaveProperty("CONTROL_PLANE_URL"); expect(environment).not.toHaveProperty("DEVICE_ID"); expect(environment).not.toHaveProperty("DEVICE_TOKEN");
+    expect(publicDesktopSettings(fresh, false).openaiConfigured).toBe(false);
+    const active = { ...fresh, onboardingComplete: true };
+    expect(desktopEnvironment(active, { dataDir: "/data", workflowsFile: "/workflows.json" })).toMatchObject({ CONTROL_PLANE_URL: "https://voice.gitpixelpush.com", DEVICE_ID: fresh.installationId, DEVICE_TOKEN: fresh.deviceToken });
+    expect(publicDesktopSettings(active, false).openaiConfigured).toBe(true);
+  });
+
   it("converts a configured legacy environment into encrypted desktop settings", () => {
     const settings = desktopSettingsFromEnvironment({
       OPENAI_API_KEY: "legacy-openai", OPENAI_MODEL: "gpt-5.4-mini", PHONE_MODE: "twilio-media",

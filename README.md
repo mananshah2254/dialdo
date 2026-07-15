@@ -9,11 +9,11 @@ The same dashboard is also a standalone local web app. Its microphone button pro
 ## What works
 
 - Real inbound calls through either Twilio ConversationRelay or lower-cost bidirectional Media Streams
-- Accuracy-first phone speech using `gpt-4o-transcribe`, adaptive noise calibration, clipped-word pre-roll, contextual vocabulary, confidence filtering, and optional local whisper.cpp/Piper adapters
+- Accuracy-first phone speech using `gpt-4o-transcribe` for commands, `gpt-4o-mini-transcribe` for short PIN/approval turns, adaptive noise calibration, clipped-word pre-roll, contextual vocabulary, confidence filtering, and optional local whisper.cpp/Piper adapters
 - Live conversational transcripts and interruptible responses
 - Caller allowlisting, spoken PIN authentication, signed Twilio webhooks/WebSockets, and confirmation for side effects
 - Goal-directed task execution with an ordered outcome strategy, explicit success criteria, evidence after every step, safe recovery, per-side-effect approval, and a twelve-action outer loop guard
-- Concise conversational call behavior: short greetings, natural confirmations, three PIN attempts, expiring approvals, barge-in support, and 22-word maximum replies
+- Concise conversational call behavior: short greetings, natural confirmations, three PIN attempts, expiring approvals, barge-in support, and 16-word maximum replies
 - Recursive file discovery, PDF/text reading and summarization, append-safe notes, file moves/copies/trash, and real Word document creation
 - Confidence-based spoken filename matching, including prefixes, separators, minor transcription errors, and newest Finder copies, with clarification across genuinely different matches
 - Current web research saved to a sourced document or formatted Excel workbook, isolated Chrome automation, fuzzy Gmail attachments, Drive uploads, SMS, and Calendar events
@@ -78,7 +78,7 @@ Each external or dangerous action is described and confirmed before it runs; one
 
 Call confirmations name the actual effect and target—such as “send an email to boss@example.com”—instead of exposing internal tool names. Conflicting language such as “yes, but don’t” cancels. A short “Working on it” cue is played after authorization for longer workflows; final replies report only the outcome.
 
-The Media Streams path keeps 300 ms of audio before speech detection so initial consonants and short filenames are not clipped, adapts its threshold to the call's noise floor, waits through natural pauses, and uses a stricter sustained threshold for barge-in while the agent is speaking. The transcription prompt includes the prior caller command for continuity, but known silence hallucinations and prompt leakage are rejected before they can reach the agent. A rejected utterance gets one short repeat request instead of silence.
+The Media Streams path keeps 360 ms of audio before speech detection so initial consonants and short filenames are not clipped, adapts its threshold to the call's noise floor, waits through natural pauses, and uses a stricter sustained threshold for barge-in while the agent is speaking. The transcription prompt includes the prior caller command for continuity, but known silence hallucinations and prompt leakage are rejected before they can reach the agent. A rejected utterance gets one short repeat request instead of silence. Common plans expose only the relevant capability schemas to the model, reducing prompt size while retaining a full-tool fallback for genuinely vague requests.
 
 ## Connect a phone number
 

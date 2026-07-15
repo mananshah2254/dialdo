@@ -1,5 +1,5 @@
 import type { AppConfig } from "./config.js";
-import type { AgentDecision, CriterionProgress, GoalPlan, PlannerContext, TaskRecord, ToolResult } from "./types.js";
+import type { AgentDecision, CriterionProgress, GoalPlan, PlannerContext, TaskRecord, ToolDefinition, ToolResult } from "./types.js";
 import type { ToolRegistry } from "./plugins/registry.js";
 import { hasOpenAI, openAIEndpoint, openAIHeaders, responseText } from "./openai.js";
 
@@ -98,6 +98,47 @@ function parseArgumentsJson(value: unknown) {
   } catch { return {}; }
 }
 
+const ROUTED_TOOL_GROUPS: Array<{ intent: RegExp; names: string[] }> = [
+  {
+    intent: /\b(file|files|folder|downloads?|desktop|documents?|pdf|docx?|word|xlsx?|excel|spreadsheet|powerpoint|presentation|deck|note|notes|filename|summar(?:y|ize|ise)|read|write|append|dictate|rename|move|copy|attachment)\b/i,
+    names: ["search_files", "list_files", "find_files", "read_document", "summarize_document", "write_text_file", "append_text_file", "dictate_to_document", "create_document", "file_operation", "open_files", "open_item"]
+  },
+  {
+    intent: /\b(app|application|chrome|safari|finder|netflix|spotify|youtube|whatsapp|discord|slack|teams|steam|screen|window|browser|volume|brightness|speaker|mute|mac|computer|display)\b/i,
+    names: ["open_application", "open_web_page", "computer_action", "download_application_installer", "inspect_desktop_state", "macos_system_control", "visual_computer_task", "play_youtube", "browser_automation"]
+  },
+  {
+    intent: /\b(web|website|page|url|google|browse|browser|search|online|youtube|netflix|stream|video|episode)\b/i,
+    names: ["open_web_page", "web_search", "play_youtube", "browser_automation", "inspect_desktop_state", "visual_computer_task"]
+  },
+  {
+    intent: /\b(email|mail|gmail|outlook|text|sms|message|whatsapp|slack|calendar|meeting|schedule|invite|recipient|boss|send|share|upload|drive)\b/i,
+    names: ["find_files", "send_email", "send_sms", "create_calendar_event", "upload_google_drive", "open_application", "inspect_desktop_state", "visual_computer_task"]
+  },
+  {
+    intent: /\b(research|compare|comparison|competitor|pricing|prices?|top\s+\d+|highest-rated|report|sources?|market)\b/i,
+    names: ["web_search", "research_to_document", "research_to_spreadsheet", "create_document", "write_text_file", "open_web_page"]
+  },
+  {
+    intent: /\b(workflow|routine|shortcut|terminal|command|script|automation|morning setup|evening mode|workday|repository|repo|git)\b/i,
+    names: ["run_shortcut", "run_command", "run_workflow", "open_application", "inspect_desktop_state", "macos_system_control"]
+  },
+  {
+    intent: /\b(render|rendering|export|download progress|status|finished|complete|screenshot|lockdown|unlocked|clear history|shut ?down|restart)\b/i,
+    names: ["check_task_status", "emergency_lockdown", "inspect_desktop_state", "macos_system_control", "send_sms", "visual_computer_task"]
+  }
+];
+
+const ROUTING_CORE = ["open_application", "open_web_page", "find_files", "inspect_desktop_state", "run_workflow"];
+
+export function selectRelevantTools(tools: ToolDefinition[], requestText: string, priorToolNames: string[] = []) {
+  const matched = ROUTED_TOOL_GROUPS.filter((group) => group.intent.test(requestText));
+  if (!matched.length) return tools;
+  const selectedNames = new Set([...ROUTING_CORE, ...priorToolNames, ...matched.flatMap((group) => group.names)]);
+  const selected = tools.filter((tool) => selectedNames.has(tool.name));
+  return selected.length ? selected : tools;
+}
+
 export function parseGoalDefinition(value: Record<string, unknown>, tools: ToolRegistry): AgentDecision {
   const goalPlan = cleanPlan(value);
   const clarification = typeof value.clarification === "string" ? value.clarification.trim().slice(0, 500) : "";
@@ -154,16 +195,20 @@ export class AgentBrain {
     const planningText = plannerContext ? `\nGoal plan: ${JSON.stringify(plannerContext.goal)}\nPrior criterion assessment: ${JSON.stringify(plannerContext.criterionProgress ?? [])}\nExecution ledger: ${JSON.stringify(plannerContext.executionLedger)}\nRemaining action budget: ${plannerContext.remainingActions}\nFailures so far: ${plannerContext.failureCount}` : "";
     const initialPlanning = !toolResult && !plannerContext;
     const advancingGoal = Boolean(toolResult && plannerContext);
-    const availableToolNames = this.tools.list().map((tool) => tool.name);
+    const allTools = this.tools.list();
+    const routingText = `${utterance}\n${plannerContext ? JSON.stringify(plannerContext.goal) : ""}\n${compactResult}`;
+    const selectedTools = selectRelevantTools(allTools, routingText, plannerContext?.executionLedger.map((entry) => entry.name));
+    const availableToolNames = selectedTools.map((tool) => tool.name);
     const body = {
       model: model ?? this.config.openai.model,
       instructions: SYSTEM,
       input: `Current local date and time: ${new Date().toString()}\n${transcript}\ncaller: ${utterance}${toolResult ? `\nTool result: ${compactResult}` : ""}${planningText}`,
-      tools: [...(initialPlanning ? [goalTool(availableToolNames)] : advancingGoal ? [advanceGoalTool(availableToolNames, plannerContext?.goal.successCriteria ?? [])] : []), ...this.tools.list().map((tool) => ({
+      tools: [...(initialPlanning ? [goalTool(availableToolNames)] : advancingGoal ? [advanceGoalTool(availableToolNames, plannerContext?.goal.successCriteria ?? [])] : []), ...selectedTools.map((tool) => ({
         type: "function", name: tool.name, description: tool.description, parameters: tool.inputSchema, strict: false
       }))],
       ...(initialPlanning ? { tool_choice: { type: "function", name: "define_goal" } } : advancingGoal ? { tool_choice: { type: "function", name: "advance_goal" } } : {}),
       parallel_tool_calls: false,
+      max_output_tokens: 1800,
       text: { format: { type: "json_schema", name: "voice_decision", strict: true, schema: {
         type: "object", properties: { speech: { type: "string" }, done: { type: "boolean" } }, required: ["speech", "done"], additionalProperties: false
       } } }
@@ -301,7 +346,7 @@ export function parseBulkOpenRequest(text: string) {
   return { folder, extension: "pdf", count, sort: /\b(first|alphabetical|by name)\b/i.test(text) ? "name" : "newest" };
 }
 
-export function conciseSpeech(text: string, maxWords = 22) {
+export function conciseSpeech(text: string, maxWords = 16) {
   const clean = String(text ?? "").replace(/[`*_#]/g, "").replace(/\s+/g, " ").trim();
   if (!clean) return "Done.";
   const words = clean.split(" ");
