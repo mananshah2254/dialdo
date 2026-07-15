@@ -20,9 +20,12 @@
     "users": "NODE_OPTIONS=--experimental-sqlite tsx src/cli/users.ts",
     "provision:twilio": "NODE_OPTIONS=--experimental-sqlite tsx src/cli/provision-twilio.ts",
     "install:service": "node scripts/install-launch-agent.mjs",
-    "pack:mac": "node scripts/fetch-cloudflared.mjs arm64 && npm run build && electron-builder --mac dir --arm64 && node scripts/ensure-local-signature.mjs release/mac-arm64/CallPilot.app",
+    "pack:mac": "node scripts/fetch-cloudflared.mjs arm64 && npm run prepare:mac-native -- arm64 && npm run build && electron-builder --mac dir --arm64 && node scripts/ensure-local-signature.mjs release/mac-arm64/CallPilot.app",
     "dist:mac": "npm run pack:mac && electron-builder --mac dmg --arm64 --prepackaged release/mac-arm64",
-    "dist:mac:universal": "node scripts/fetch-cloudflared.mjs all && npm run build && electron-builder --mac dir --universal && node scripts/ensure-local-signature.mjs release/mac-universal/CallPilot.app && electron-builder --mac dmg --universal --prepackaged release/mac-universal",
+    "pack:mac:x64": "node scripts/fetch-cloudflared.mjs x64 && npm run prepare:mac-native -- x64 && npm run build && electron-builder --mac dir --x64 && node scripts/ensure-local-signature.mjs release/mac/CallPilot.app",
+    "dist:mac:x64": "npm run pack:mac:x64 && electron-builder --mac dmg --x64 --prepackaged release/mac",
+    "dist:mac:all": "npm run dist:mac && npm run dist:mac:x64",
+    "prepare:mac-native": "node scripts/prepare-mac-native-deps.mjs",
     "test": "NODE_OPTIONS=--experimental-sqlite vitest run",
     "test:live": "NODE_OPTIONS=--experimental-sqlite tsx src/cli/live-test.ts",
     "check": "tsc --noEmit && node --check public/app.js && npm test"
@@ -40,6 +43,7 @@
     "zod": "^3.25.76"
   },
   "overrides": {
+    "@noble/hashes": "1.8.0",
     "exceljs": {
       "uuid": "^11.1.1"
     }

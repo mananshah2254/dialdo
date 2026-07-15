@@ -13,6 +13,11 @@ const requested = process.argv[2] ?? process.arch;
 const architectures = requested === "all" || requested === "universal" ? ["arm64", "x64"] : [requested];
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."); const vendor = path.join(root, "vendor", "cloudflared");
 
+if (architectures.length === 1) {
+  const excluded = architectures[0] === "arm64" ? "x64" : "arm64";
+  await rm(path.join(vendor, excluded), { recursive: true, force: true });
+}
+
 for (const architecture of architectures) {
   const asset = assets[architecture]; if (!asset) throw new Error(`Unsupported cloudflared architecture: ${architecture}`);
   const destination = path.join(vendor, architecture, "cloudflared");

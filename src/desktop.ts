@@ -237,8 +237,16 @@ app.whenReady().then(async () => {
   try {
     await prepareAppEnvironment();
     const [{ config }, { createApp }] = await Promise.all([import("./config.js"), import("./server.js")]);
+    const home = app.getPath("home");
+    const accountName = path.basename(home).replace(/[._-]+/g, " ").trim();
+    const defaultOwnerName = accountName ? accountName.replace(/\b\w/g, (letter) => letter.toUpperCase()) : "Mac Owner";
     const runtime: DesktopRuntime = {
-      state: () => ({ ...publicDesktopSettings(settings, app.getLoginItemSettings().openAtLogin), tunnelRunning }),
+      state: () => ({
+        ...publicDesktopSettings(settings, app.getLoginItemSettings().openAtLogin),
+        tunnelRunning,
+        defaultOwnerName,
+        defaultWorkspace: home
+      }),
       saveSettings,
       chooseDirectory: async () => {
         const options: Electron.OpenDialogOptions = { properties: ["openDirectory", "createDirectory"], title: "Choose the files CallPilot may access" };

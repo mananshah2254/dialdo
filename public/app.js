@@ -4,7 +4,6 @@ let numberUserId = null;
 let pendingNumber = null;
 let onboardingStep = 0;
 let onboardingPrompted = false;
-let onboardingUserCreated = false;
 let quickUserRequestId = crypto.randomUUID();
 let onboardingRequestId = crypto.randomUUID();
 let setupProvisionedNumber = "";
@@ -107,6 +106,7 @@ function render() {
   $("#permissionGrid").innerHTML = permissions.map(([name, ok, detail]) => `<div class="permission-item ${ok ? "ok" : ""}"><i></i><div><b>${escapeHtml(name)}</b><small>${ok ? "Ready" : ok === null ? "Approve in Settings" : "Permission needed"} · ${escapeHtml(detail)}</small></div></div>`).join("");
   $("#nodeExecutable").textContent = state.permissions?.nodeExecutable ? `Grant access to: ${state.permissions.nodeExecutable}` : "Checking the local service executable…";
   $("#desktopSetupCard").hidden = !state.desktop?.isDesktopApp;
+  if ($("#onboardingDialog")?.open && onboardingStep === 1) renderOnboardingPermissionState();
   if (state.desktop?.isDesktopApp && !state.desktop?.onboardingComplete && !onboardingPrompted) {
     onboardingPrompted = true; setTimeout(() => openOnboarding(), 250);
   }
@@ -362,137 +362,107 @@ $("#userSelect").addEventListener("change", () => { demoTaskId = null; render();
 
 function ownerSlug(value) { return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40); }
 
-function setOnboardingStep(step) {
-  onboardingStep = Math.min(Math.max(step, 0), 4);
-  document.querySelectorAll(".onboarding-panel").forEach((panel) => panel.classList.toggle("active", Number(panel.dataset.panel) === onboardingStep));
-  document.querySelectorAll("[data-onboarding-step]").forEach((button) => button.classList.toggle("active", Number(button.dataset.onboardingStep) === onboardingStep));
-  $("#onboardingBack").disabled = onboardingStep === 0;
-  const provisionsNumber = onboardingStep === 4 && !state.users?.length && $("#setupPhoneMode").value !== "browser";
-  $("#onboardingNext").textContent = onboardingStep === 4 ? (provisionsNumber ? "Create agent & get number" : "Save & restart") : "Continue";
-  $("#onboardingError").textContent = "";
-  if (onboardingStep === 4) renderSetupReview();
+const managedGateway = "https://voice.gitpixelpush.com";
+
+function normalizeCallerNumber(value) {
+  const raw = value.trim(); const digits = raw.replace(/\D/g, "");
+  if (raw.startsWith("+") && digits.length >= 8 && digits.length <= 15 && !digits.startsWith("0")) return `+${digits}`;
+  if (digits.length === 10) return `+1${digits}`;
+  if (digits.length === 11 && digits.startsWith("1")) return `+${digits}`;
+  return "";
 }
 
-function renderSetupReview() {
-  const mode = $("#setupPhoneMode").value;
-  const workspace = $("#setupWorkspace").value.trim() || state.users?.[0]?.workspaceRoot || "Not selected";
-  const existingNumber = state.users?.[0]?.phoneNumber;
-  const rows = [
-    ["Agent model", $("#setupOpenAIModel").value],
-    ["Phone access", mode === "managed" ? "Managed personal number" : mode === "browser" ? "Browser voice only" : mode === "twilio-media" ? "Twilio Media Streams" : "Twilio ConversationRelay"],
-    [mode === "managed" ? "Shared gateway" : "Public tunnel", mode === "managed" ? $("#setupControlPlaneUrl").value.trim() : ($("#setupPublicUrl").value.trim() || (state.desktop?.tunnelConfigured ? "Saved" : "Not configured"))],
-    ["Owner", $("#setupOwnerName").value.trim() || state.users?.[0]?.name || "Existing profile"],
-    ["Dedicated number", mode === "browser" ? "Not used" : setupProvisionedNumber || existingNumber || (state.users?.length ? "Manage in Users & numbers" : `Assign in area code ${$("#setupAreaCode").value.trim() || "not selected"}`)],
-    ["Workspace", workspace],
-    ["Starts at login", $("#setupLaunchAtLogin").checked ? "Yes" : "No"]
-  ];
-  $("#setupReview").innerHTML = rows.map(([label, value]) => `<div><span>${escapeHtml(label)}</span><b>${escapeHtml(value)}</b></div>`).join("");
+function managedDesktopPayload(onboardingComplete) {
+  return {
+    onboardingComplete,
+    openaiModel: "gpt-5.4-nano",
+    phoneMode: "managed",
+    controlPlaneUrl: managedGateway,
+    speechProvider: "openai",
+    launchAtLogin: true
+  };
+}
+
+function renderOnboardingPermissionState() {
+  const accessibility = state.permissions?.accessibility;
+  const homeFolders = state.permissions?.downloads && state.permissions?.desktop;
+  $("#setupPermissionAccessibility").textContent = accessibility ? "Ready" : "Required";
+  $("#setupPermissionAccessibility").className = accessibility ? "ready" : "needed";
+  $("#setupPermissionFiles").textContent = homeFolders ? "Home folders ready" : "Review";
+  $("#setupPermissionFiles").className = homeFolders ? "ready" : "needed";
+  $("#setupPermissionScreen").textContent = state.permissions?.screenRecording ? "Ready" : "Recommended";
+  $("#setupPermissionScreen").className = state.permissions?.screenRecording ? "ready" : "needed";
+}
+
+function setOnboardingStep(step) {
+  onboardingStep = Math.min(Math.max(step, 0), 1);
+  document.querySelectorAll(".onboarding-panel").forEach((panel) => panel.classList.toggle("active", Number(panel.dataset.panel) === onboardingStep));
+  document.querySelectorAll("[data-onboarding-step]").forEach((button) => button.classList.toggle("active", Number(button.dataset.onboardingStep) === onboardingStep));
+  $("#onboardingNext").textContent = onboardingStep === 0 ? "Activate & claim number" : state.desktop?.onboardingComplete ? "Done" : "Finish & restart";
+  $("#onboardingError").textContent = "";
+  if (onboardingStep === 1) {
+    $("#setupPersonalNumber").textContent = setupProvisionedNumber || state.users?.[0]?.phoneNumber || "Number pending";
+    renderOnboardingPermissionState();
+  }
 }
 
 function openOnboarding() {
   if (!state.desktop?.isDesktopApp) return;
-  const desktop = state.desktop || {};
-  $("#setupOpenAIModel").value = desktop.openaiModel || "gpt-5.4-nano";
-  $("#setupPhoneMode").value = desktop.phoneMode || "managed";
-  $("#setupControlPlaneUrl").value = desktop.controlPlaneUrl || "https://voice.gitpixelpush.com";
-  $("#setupPublicUrl").value = desktop.publicBaseUrl || "";
-  $("#setupLaunchAtLogin").checked = desktop.launchAtLogin !== false;
-  const owner = state.users?.[0];
-  if (owner) {
-    $("#setupOwnerName").value = owner.name || ""; $("#setupOwnerId").value = owner.id || "";
-    $("#setupCaller").value = owner.allowedCallers?.[0] || ""; $("#setupWorkspace").value = owner.workspaceRoot || "";
-    $("#setupNotify").value = owner.notifyChannel || "none"; $("#setupNotifyTo").value = owner.notifyTo || "";
-  }
-  $("#setupOpenAIKey").placeholder = desktop.openaiConfigured ? "Saved securely — leave blank to keep it" : "sk-…";
-  $("#setupTwilioSid").placeholder = desktop.twilioConfigured ? "Saved securely — leave blank to keep it" : "AC…";
-  $("#setupTwilioToken").placeholder = desktop.twilioConfigured ? "Saved securely — leave blank to keep it" : "Paste token";
-  $("#setupTunnelToken").placeholder = desktop.tunnelTokenConfigured ? "Saved securely — leave blank to keep it" : "Paste Cloudflare tunnel token";
-  $("#setupEnrollmentCode").placeholder = desktop.managedConfigured ? "Mac already enrolled" : "Enter the installation invitation code";
-  syncSetupPhoneFields();
-  setOnboardingStep(desktop.onboardingComplete ? 1 : 0);
+  setupProvisionedNumber = state.users?.[0]?.phoneNumber || setupProvisionedNumber;
+  setOnboardingStep(state.users?.length ? 1 : 0);
   if (!$("#onboardingDialog").open) $("#onboardingDialog").showModal();
 }
 
-function validateOnboardingStep() {
-  if (onboardingStep === 0 && !$("#legalAcknowledge").checked) return "Please acknowledge the safety and legal notice.";
-  if (onboardingStep === 1) {
-    const mode = $("#setupPhoneMode").value;
-    if (mode === "managed") {
-      if (!$("#setupControlPlaneUrl").value.trim().startsWith("https://")) return "Enter the secure CallPilot service URL.";
-      if (!state.desktop?.managedConfigured && !$("#setupEnrollmentCode").value.trim()) return "Enter the installation invitation code.";
-    } else {
-      const keyReady = $("#setupOpenAIKey").value.trim() || state.desktop?.openaiConfigured;
-      if (!keyReady) return "Add an OpenAI API key for reasoning and speech.";
-    }
-    if (mode !== "browser" && mode !== "managed") {
-      if (!($("#setupTwilioSid").value.trim() && $("#setupTwilioToken").value.trim()) && !state.desktop?.twilioConfigured) return "Add the Twilio Account SID and auth token, or select browser-only mode.";
-      if (!$("#setupPublicUrl").value.trim() && !state.desktop?.tunnelConfigured) return "Add the stable HTTPS Cloudflare Tunnel URL.";
-      if (!$("#setupTunnelToken").value.trim() && !state.desktop?.tunnelTokenConfigured) return "Add the Cloudflare Tunnel token so the app can keep the phone endpoint online.";
-    }
+async function activateManagedMac() {
+  const accessCode = $("#setupAccessCode").value.trim();
+  const caller = normalizeCallerNumber($("#setupAllowedCaller").value);
+  const pin = $("#setupVoicePin").value;
+  if (!accessCode) throw new Error("Enter the access code supplied by the CallPilot owner.");
+  if (!caller) throw new Error("Enter a valid phone number. US numbers can be entered with or without +1.");
+  if (!/^\d{4,12}$/.test(pin)) throw new Error("Choose a 4–12 digit numeric PIN.");
+  if (!$("#setupActivationConsent").checked) throw new Error("Approve the number assignment and safety notice to continue.");
+  const areaCode = callerAreaCode(caller) || "312";
+
+  const button = $("#onboardingNext"); button.disabled = true; button.textContent = "Connecting…";
+  $("#onboardingProgress").hidden = false; $("#onboardingError").textContent = "";
+  const messages = ["Validating your access code…", "Claiming the lowest-cost available number…", "Protecting this Mac with your caller and PIN…"];
+  const timers = messages.map((message, index) => setTimeout(() => { $("#onboardingProgress span").textContent = message; }, 850 * (index + 1)));
+  try {
+    await api("/api/desktop/settings", { method: "POST", body: JSON.stringify(managedDesktopPayload(false)) });
+    const result = await api("/api/users/quick-onboard", { method: "POST", body: JSON.stringify({
+      requestId: onboardingRequestId,
+      id: "owner",
+      name: state.desktop?.defaultOwnerName || "Mac Owner",
+      workspaceRoot: state.desktop?.defaultWorkspace || "/Users/Shared",
+      allowedCallers: [caller],
+      pin,
+      notifyChannel: "sms",
+      notifyTo: caller,
+      model: "gpt-5.4-nano",
+      areaCode,
+      confirmPurchase: true,
+      enrollmentCode: accessCode
+    }) });
+    setupProvisionedNumber = result.phoneNumber;
+    $("#setupAccessCode").value = ""; $("#setupVoicePin").value = "";
+    await refresh(); setOnboardingStep(1);
+  } finally {
+    timers.forEach(clearTimeout); $("#onboardingProgress").hidden = true; button.disabled = false;
   }
-  if (onboardingStep === 2 && !state.users?.length && !onboardingUserCreated) {
-    if (!$("#setupOwnerName").value.trim()) return "Enter the owner's name.";
-    if (!/^[a-z0-9_-]{2,40}$/.test($("#setupOwnerId").value.trim())) return "Enter a valid profile ID.";
-    if (!/^\+[1-9]\d{7,14}$/.test($("#setupCaller").value.trim())) return "Enter the calling phone in E.164 format, such as +13125550101.";
-    if (!/^\d{4,12}$/.test($("#setupPin").value)) return "Choose a 4–12 digit spoken PIN.";
-    if (!$("#setupWorkspace").value.trim()) return "Choose the workspace CallPilot may access.";
-    if ($("#setupNotify").value === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test($("#setupNotifyTo").value.trim())) return "Enter a valid completion-notification email.";
-    if ($("#setupPhoneMode").value !== "browser" && !/^\d{3}$/.test($("#setupAreaCode").value.trim())) return "Enter a three-digit US area code for the personal number.";
-    if ($("#setupPhoneMode").value !== "browser" && !$("#setupPurchaseConsent").checked) return "Approve assigning or purchasing the dedicated Twilio number.";
-  }
-  return "";
 }
 
-async function finishOnboarding() {
-  const mode = $("#setupPhoneMode").value;
-  const payload = {
-    onboardingComplete: false, openaiApiKey: $("#setupOpenAIKey").value.trim(), openaiModel: $("#setupOpenAIModel").value,
-    twilioAccountSid: $("#setupTwilioSid").value.trim(), twilioAuthToken: $("#setupTwilioToken").value.trim(),
-    publicBaseUrl: $("#setupPublicUrl").value.trim(), controlPlaneUrl: $("#setupControlPlaneUrl").value.trim(), phoneMode: mode, speechProvider: "openai",
-    cloudflareTunnelToken: $("#setupTunnelToken").value.trim(),
-    googleClientId: $("#setupGoogleId").value.trim(), googleClientSecret: $("#setupGoogleSecret").value.trim(), launchAtLogin: $("#setupLaunchAtLogin").checked
-  };
-  await api("/api/desktop/settings", { method: "POST", body: JSON.stringify(payload) });
-  if (!state.users?.length && !onboardingUserCreated) {
-    const caller = $("#setupCaller").value.trim(); const notifyChannel = $("#setupNotify").value;
-    const notifyTo = $("#setupNotifyTo").value.trim() || (notifyChannel === "sms" ? caller : "");
-    const user = {
-      id: $("#setupOwnerId").value.trim(), name: $("#setupOwnerName").value.trim(), workspaceRoot: $("#setupWorkspace").value.trim(),
-      allowedCallers: [caller], pin: $("#setupPin").value, notifyChannel, notifyTo, model: $("#setupOpenAIModel").value
-    };
-    if (mode === "browser") await api("/api/users", { method: "POST", body: JSON.stringify({ ...user, phoneNumber: "", enabled: true }) });
-    else {
-      const result = await api("/api/users/quick-onboard", { method: "POST", body: JSON.stringify({
-        ...user, requestId: onboardingRequestId, areaCode: $("#setupAreaCode").value.trim(), confirmPurchase: $("#setupPurchaseConsent").checked,
-        enrollmentCode: mode === "managed" ? $("#setupEnrollmentCode").value.trim() : ""
-      }) });
-      setupProvisionedNumber = result.phoneNumber;
-    }
-    onboardingUserCreated = true;
-  }
-  await api("/api/desktop/settings", { method: "POST", body: JSON.stringify({ ...payload, onboardingComplete: true }) });
-  $("#onboardingNext").disabled = true; $("#onboardingBack").disabled = true; $("#onboardingNext").textContent = "Restarting…";
+async function finishManagedSetup() {
+  if (state.desktop?.onboardingComplete) { $("#onboardingDialog").close(); return; }
+  const button = $("#onboardingNext"); button.disabled = true; button.textContent = "Restarting…";
+  await api("/api/desktop/settings", { method: "POST", body: JSON.stringify(managedDesktopPayload(true)) });
   await api("/api/desktop/restart", { method: "POST", body: "{}" });
 }
 
 $("#onboardingForm").addEventListener("submit", (event) => event.preventDefault());
 $("#openOnboarding").addEventListener("click", openOnboarding);
 $("#closeOnboarding").addEventListener("click", () => $("#onboardingDialog").close());
-$("#onboardingBack").addEventListener("click", () => setOnboardingStep(onboardingStep - 1));
 $("#onboardingNext").addEventListener("click", async () => {
-  const error = validateOnboardingStep(); if (error) { $("#onboardingError").textContent = error; return; }
-  if (onboardingStep < 4) return setOnboardingStep(onboardingStep + 1);
-  try { await finishOnboarding(); } catch (error) { $("#onboardingError").textContent = error.message; $("#onboardingNext").disabled = false; }
+  try { if (onboardingStep === 0) await activateManagedMac(); else await finishManagedSetup(); }
+  catch (error) { $("#onboardingError").textContent = error.message; $("#onboardingNext").disabled = false; $("#onboardingNext").textContent = onboardingStep === 0 ? "Activate & claim number" : "Finish & restart"; }
 });
-document.querySelectorAll("[data-onboarding-step]").forEach((button) => button.addEventListener("click", () => { const target = Number(button.dataset.onboardingStep); if (target < onboardingStep) setOnboardingStep(target); }));
-$("#setupOwnerName").addEventListener("input", () => { if (!$("#setupOwnerId").dataset.edited) $("#setupOwnerId").value = ownerSlug($("#setupOwnerName").value); });
-$("#setupOwnerId").addEventListener("input", () => { $("#setupOwnerId").dataset.edited = "true"; });
-function syncSetupPhoneFields() {
-  const needsNumber = $("#setupPhoneMode").value !== "browser" && !state.users?.length;
-  $("#setupAreaCodeField").hidden = !needsNumber; $("#setupPurchaseField").hidden = !needsNumber;
-  $("#selfHostedFields").hidden = ["managed", "browser"].includes($("#setupPhoneMode").value);
-}
-$("#setupPhoneMode").addEventListener("change", () => { syncSetupPhoneFields(); if (onboardingStep === 4) renderSetupReview(); });
-$("#setupCaller").addEventListener("input", () => { if (!$("#setupAreaCode").dataset.edited) $("#setupAreaCode").value = callerAreaCode($("#setupCaller").value); });
-$("#setupAreaCode").addEventListener("input", () => { $("#setupAreaCode").dataset.edited = "true"; });
-$("#chooseWorkspace").addEventListener("click", async () => { try { const result = await api("/api/desktop/choose-directory", { method: "POST", body: "{}" }); if (result.path) $("#setupWorkspace").value = result.path; } catch (error) { $("#onboardingError").textContent = error.message; } });
+$("#copySetupNumber").addEventListener("click", async () => { const number = $("#setupPersonalNumber").textContent; if (number && number !== "Number pending") { await navigator.clipboard.writeText(number); notify("Personal number copied"); } });

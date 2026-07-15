@@ -44,6 +44,13 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
   const devices = new Map<string, WebSocket>(); const calls = new Map<string, CallConnection>();
   const requestTimes = new Map<string, number[]>();
   const messageTimes = new Map<string, number[]>();
+  const enrollmentFailures = new Map<string, number[]>();
+  let claimQueue = Promise.resolve();
+  const serializeClaim = <T>(work: () => Promise<T>) => {
+    const result = claimQueue.then(work, work);
+    claimQueue = result.then(() => undefined, () => undefined);
+    return result;
+  };
   const artifactFolder = path.join(path.resolve(options.CONTROL_PLANE_DATA_DIR), "artifacts");
 
   app.get("/health", (_req, res) => res.json({ ok: true }));
@@ -114,7 +121,14 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
   app.use(express.json({ limit: "256kb" }));
 
   app.post("/v1/enroll", (req, res) => {
-    if (!safeEqual(req.header("x-enrollment-code") ?? "", options.CONTROL_PLANE_ENROLLMENT_CODE)) return res.status(403).json({ error: "Invalid invitation code." });
+    const source = req.header("cf-connecting-ip") || req.socket.remoteAddress || "unknown";
+    const now = Date.now(); const recentFailures = (enrollmentFailures.get(source) ?? []).filter((time) => now - time < 60_000);
+    if (recentFailures.length >= 5) return res.status(429).json({ error: "Too many invalid access-code attempts. Wait one minute and try again." });
+    if (!safeEqual(req.header("x-enrollment-code") ?? "", options.CONTROL_PLANE_ENROLLMENT_CODE)) {
+      recentFailures.push(now); enrollmentFailures.set(source, recentFailures);
+      return res.status(403).json({ error: "Invalid access code." });
+    }
+    enrollmentFailures.delete(source);
     const input = z.object({ deviceId: z.string().uuid(), deviceToken: z.string().min(32).max(256), label: z.string().trim().min(1).max(100) }).parse(req.body);
     const device = store.enroll(input.deviceId, input.deviceToken, input.label);
     return res.status(201).json({ deviceId: device.id, enrolled: true });
@@ -148,29 +162,37 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
   app.post("/v1/claim-number", requireDevice, async (req, res, next) => {
     const deviceId = (req as express.Request & { deviceId: string }).deviceId;
     try {
-      const input = z.object({ areaCode: z.coerce.number().int().min(200).max(999), acceptCharges: z.literal(true) }).parse(req.body);
-      const existing = store.getNumberForDevice(deviceId);
-      if (existing) return res.json({ phoneNumber: existing.phoneNumber, purchased: false, existing: true });
-      const voiceUrl = `${publicUrl}/twilio/voice`; const assigned = new Set(store.listAssignedNumbers());
-      const owned = await client.incomingPhoneNumbers.list({ limit: 100 });
-      const reusable = owned.find((number) => Boolean(number.capabilities?.voice) && !assigned.has(number.phoneNumber) && areaCodeOf(number.phoneNumber) === String(input.areaCode) && (!number.voiceUrl || number.voiceUrl === voiceUrl));
-      let sid: string; let phoneNumber: string; let purchased = false;
-      if (reusable) {
-        await client.incomingPhoneNumbers(reusable.sid).update({ voiceUrl, voiceMethod: "POST" });
-        sid = reusable.sid; phoneNumber = reusable.phoneNumber;
-      } else {
-        const available = await client.availablePhoneNumbers("US").local.list({ areaCode: input.areaCode, voiceEnabled: true, smsEnabled: true, limit: 1 });
-        if (!available[0]) return res.status(404).json({ error: `No voice/SMS number is available in area code ${input.areaCode}.` });
-        const bought = await client.incomingPhoneNumbers.create({ phoneNumber: available[0].phoneNumber, voiceUrl, voiceMethod: "POST" });
-        sid = bought.sid; phoneNumber = bought.phoneNumber; purchased = true;
-      }
-      try {
-        store.assignNumber({ phoneNumber, twilioSid: sid, deviceId, routeToken: randomBytes(32).toString("hex") });
-      } catch (error) {
-        if (purchased) await client.incomingPhoneNumbers(sid).remove().catch(() => undefined);
-        throw error;
-      }
-      return res.status(201).json({ phoneNumber, purchased, existing: false });
+      return await serializeClaim(async () => {
+        const input = z.object({ areaCode: z.coerce.number().int().min(200).max(999), acceptCharges: z.literal(true) }).parse(req.body);
+        const existing = store.getNumberForDevice(deviceId);
+        if (existing) return res.json({ phoneNumber: existing.phoneNumber, purchased: false, existing: true });
+        const voiceUrl = `${publicUrl}/twilio/voice`; const assigned = new Set(store.listAssignedNumbers());
+        const owned = await client.incomingPhoneNumbers.list({ limit: 100 });
+        const safeOwned = owned.filter((number) => {
+          const voiceRouteIsFreeOrOurs = (!number.voiceUrl || number.voiceUrl === voiceUrl) && !number.voiceApplicationSid && !number.trunkSid;
+          const smsRouteIsFree = !number.smsUrl && !number.smsApplicationSid;
+          return Boolean(number.capabilities?.voice && number.capabilities?.sms) && !assigned.has(number.phoneNumber) && voiceRouteIsFreeOrOurs && smsRouteIsFree;
+        });
+        const reusable = safeOwned.find((number) => areaCodeOf(number.phoneNumber) === String(input.areaCode)) ?? safeOwned[0];
+        let sid: string; let phoneNumber: string; let purchased = false;
+        if (reusable) {
+          await client.incomingPhoneNumbers(reusable.sid).update({ voiceUrl, voiceMethod: "POST" });
+          sid = reusable.sid; phoneNumber = reusable.phoneNumber;
+        } else {
+          const preferred = await client.availablePhoneNumbers("US").local.list({ areaCode: input.areaCode, voiceEnabled: true, smsEnabled: true, limit: 1 });
+          const available = preferred[0] ? preferred : await client.availablePhoneNumbers("US").local.list({ voiceEnabled: true, smsEnabled: true, limit: 1 });
+          if (!available[0]) return res.status(404).json({ error: "No voice/SMS number is currently available. Try again later." });
+          const bought = await client.incomingPhoneNumbers.create({ phoneNumber: available[0].phoneNumber, voiceUrl, voiceMethod: "POST" });
+          sid = bought.sid; phoneNumber = bought.phoneNumber; purchased = true;
+        }
+        try {
+          store.assignNumber({ phoneNumber, twilioSid: sid, deviceId, routeToken: randomBytes(32).toString("hex") });
+        } catch (error) {
+          if (purchased) await client.incomingPhoneNumbers(sid).remove().catch(() => undefined);
+          throw error;
+        }
+        return res.status(201).json({ phoneNumber, purchased, existing: false });
+      });
     } catch (error) { next(error); }
   });
 

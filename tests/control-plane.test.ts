@@ -42,4 +42,27 @@ describe("managed control plane", () => {
       await new Promise<void>((resolve) => created.server.close(() => resolve())); created.store.close();
     }
   });
+
+  it("rate-limits repeated invalid access-code attempts", async () => {
+    directory = await mkdtemp(path.join(os.tmpdir(), "callpilot-gateway-rate-limit-test-"));
+    const created = await createControlPlane({
+      PORT: 8080, CONTROL_PLANE_PUBLIC_URL: "https://voice.example.com", CONTROL_PLANE_DATA_DIR: directory,
+      CONTROL_PLANE_ENROLLMENT_CODE: "correct-installation-code", CONTROL_PLANE_AI_RPM: 10, CONTROL_PLANE_MAX_CALL_SECONDS: 300,
+      TWILIO_ACCOUNT_SID: `AC${"a".repeat(32)}`, TWILIO_AUTH_TOKEN: "a".repeat(32), TWILIO_WEBHOOK_AUTH_TOKEN: "b".repeat(32), OPENAI_API_KEY: "sk-test"
+    });
+    await new Promise<void>((resolve) => created.server.listen(0, "127.0.0.1", resolve));
+    const port = (created.server.address() as AddressInfo).port; const origin = `http://127.0.0.1:${port}`;
+    try {
+      const body = JSON.stringify({ deviceId: randomUUID(), deviceToken: randomBytes(32).toString("hex"), label: "Test Mac" });
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const denied = await fetch(`${origin}/v1/enroll`, { method: "POST", headers: { "content-type": "application/json", "x-enrollment-code": `wrong-code-${attempt}` }, body });
+        expect(denied.status).toBe(403);
+      }
+      const limited = await fetch(`${origin}/v1/enroll`, { method: "POST", headers: { "content-type": "application/json", "x-enrollment-code": "another-wrong-code" }, body });
+      expect(limited.status).toBe(429);
+      expect(await limited.json()).toMatchObject({ error: expect.stringContaining("one minute") });
+    } finally {
+      await new Promise<void>((resolve) => created.server.close(() => resolve())); created.store.close();
+    }
+  });
 });

@@ -27,14 +27,39 @@ describe("dedicated phone onboarding", () => {
   it("reuses a matching unassigned owned number before purchasing", async () => {
     const { inventory, calls } = fakeInventory({
       listOwned: async () => [
-        { sid: "PN-assigned", phoneNumber: "+13125550101", voice: true },
-        { sid: "PN-reusable", phoneNumber: "+13125550102", voice: true }
+        { sid: "PN-assigned", phoneNumber: "+13125550101", voice: true, sms: true },
+        { sid: "PN-reusable", phoneNumber: "+13125550102", voice: true, sms: true }
       ]
     });
     const result = await provisionDedicatedNumber(inventory, { areaCode: 312, assignedNumbers: ["+13125550101"], publicBaseUrl: "https://voice.example.com/" });
     expect(result).toEqual({ sid: "PN-reusable", phoneNumber: "+13125550102", purchased: false });
     expect(calls.configured).toEqual([["PN-reusable", "https://voice.example.com/twilio/voice"]]);
     expect(calls.purchased).toHaveLength(0); expect(calls.searches).toBe(0);
+  });
+
+  it("reuses a safe unassigned owned number from another area before buying", async () => {
+    const { inventory, calls } = fakeInventory({
+      listOwned: async () => [
+        { sid: "PN-other-app", phoneNumber: "+12125550100", voice: true, sms: true, voiceUrl: "https://other.example.com/twilio/voice" },
+        { sid: "PN-sms-app", phoneNumber: "+13125550101", voice: true, sms: true, smsUrl: "https://other.example.com/twilio/sms" },
+        { sid: "PN-reusable", phoneNumber: "+17735550102", voice: true, sms: true }
+      ]
+    });
+    const result = await provisionDedicatedNumber(inventory, { areaCode: 312, assignedNumbers: [], publicBaseUrl: "https://voice.example.com" });
+    expect(result).toEqual({ sid: "PN-reusable", phoneNumber: "+17735550102", purchased: false });
+    expect(calls.configured).toEqual([["PN-reusable", "https://voice.example.com/twilio/voice"]]);
+    expect(calls.searches).toBe(0);
+  });
+
+  it("falls back to any available US number when the preferred area is empty", async () => {
+    const searched: Array<number | undefined> = [];
+    const { inventory, calls } = fakeInventory({
+      search: async (areaCode) => { searched.push(areaCode); return areaCode ? [] : [{ phoneNumber: "+12125550199" }]; }
+    });
+    const result = await provisionDedicatedNumber(inventory, { areaCode: 312, assignedNumbers: [], publicBaseUrl: "https://voice.example.com" });
+    expect(result).toEqual({ sid: "PN-new", phoneNumber: "+12125550199", purchased: true });
+    expect(searched).toEqual([312, undefined]);
+    expect(calls.purchased).toEqual([["+12125550199", "https://voice.example.com/twilio/voice"]]);
   });
 
   it("creates the profile and purchases a configured number as one request", async () => {
@@ -70,7 +95,7 @@ describe("dedicated phone onboarding", () => {
   it("does not purchase when the requested area code has no inventory", async () => {
     const { inventory, calls } = fakeInventory({ search: async () => { calls.searches += 1; return []; } });
     await expect(provisionDedicatedNumber(inventory, { areaCode: 312, assignedNumbers: [], publicBaseUrl: "https://voice.example.com" })).rejects.toMatchObject({ statusCode: 404 });
-    expect(calls.purchased).toHaveLength(0);
+    expect(calls.purchased).toHaveLength(0); expect(calls.searches).toBe(2);
   });
 
   it("enrolls a managed Mac and claims its number without exposing provider keys", async () => {

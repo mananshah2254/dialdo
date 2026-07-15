@@ -4,19 +4,18 @@ The Mac app is the recommended installation for end users. Computer control must
 
 ## Install
 
-The current installer is for Apple Silicon Macs running macOS 12 or newer.
+CallPilot has separate installers for Apple Silicon and Intel Macs running macOS 12 or newer. Use the matching installer; the architecture-specific Apple Silicon build avoids macOS warnings about Intel helper components.
 
-1. Open `CallPilot-0.1.0-arm64.dmg` and drag CallPilot to Applications.
+1. On an Apple Silicon Mac, open `CallPilot-0.1.0-arm64.dmg`; on an older Intel Mac, open `CallPilot-0.1.0-x64.dmg`. Drag CallPilot to Applications.
 2. For an unsigned development build, Control-click CallPilot in Finder, choose **Open**, then confirm. Do not instruct users to disable Gatekeeper globally.
-3. Complete the in-app setup assistant. In managed mode the user enters an owner-issued invitation code instead of Twilio, OpenAI, or Cloudflare credentials. The final click enrolls the Mac, reuses or purchases one dedicated number, and stores only a random per-device credential with macOS secure storage.
+3. Complete the one-minute activation form: enter the owner-issued access code, the phone number allowed to call, and a 4–12 digit voice PIN. CallPilot automatically uses the managed gateway, derives the preferred area code, assigns the Mac owner's name and home folder, selects the low-cost model, enables SMS completion notifications and launch at login, enrolls the Mac, and safely reuses or purchases one dedicated number. Twilio, OpenAI, Cloudflare, service-address, model, workspace, and notification fields are not shown to the installer.
    - When upgrading an earlier unsigned development build to an ad-hoc or Developer ID signed build, macOS may ask once whether the newly signed CallPilot may access its existing Keychain item. Confirm this prompt yourself; the app cannot safely approve it for you. A clean installation does not have an older item to migrate.
-4. Choose the narrowest workspace that contains the files the agent should use.
-5. In **System Settings → Privacy & Security**, grant CallPilot only the permissions needed for the enabled tools:
+4. In **System Settings → Privacy & Security**, grant CallPilot only the permissions needed for the enabled tools:
    - Accessibility for keyboard, mouse, app, brightness, and volume control.
    - Automation when macOS asks to control Finder, browsers, Mail, or other apps.
    - Screen Recording for screenshot-guided tasks and render checks.
    - Full Disk Access only when the selected workflow must reach protected folders. Prefer a normal workspace without it.
-6. Enable **Launch at Login** in the setup assistant if remote calls must work after login.
+5. Finish setup. CallPilot restarts and remains in the menu bar. Launch at Login is enabled automatically so remote calls work after the next login.
 
 The Mac must be powered on, awake, connected to the internet, and logged into the correct macOS user. A locked screen permits some file and background actions but blocks many visual tasks. FileVault prevents all execution until the Mac has been unlocked after a restart.
 

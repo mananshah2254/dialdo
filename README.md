@@ -44,7 +44,7 @@ For the service without the Electron window, use `npm run dev:server`, then open
 
 ## Install the Mac app
 
-Apple Silicon users can build a drag-to-Applications installer with `npm run dist:mac`. The first-run assistant defaults to managed mode: the user enters an invitation code, claims a dedicated number, creates the owner profile, selects the accessible workspace, guides required permissions, and can launch CallPilot at login. Provider keys are not copied to the destination Mac. The bundled tunnel remains available only for advanced self-hosted mode; Node.js is not required on the destination Mac.
+Build the Apple Silicon installer with `npm run dist:mac`, the Intel installer with `npm run dist:mac:x64`, or both with `npm run dist:mac:all`. Distribute the matching architecture-specific installer so current Apple Silicon macOS releases do not warn about bundled Intel helpers. First run asks only for the owner-issued access code, the phone allowed to call, and a voice PIN. CallPilot automatically selects the managed gateway, local owner and home folder, area code, low-cost model, SMS notifications, launch at login, and dedicated number before showing the unavoidable macOS permission buttons. Provider keys are never copied to the destination Mac, and Node.js is not required there.
 
 If the older `com.callpilot.agent` LaunchAgent already owns port 8787, the Mac app recognizes and stops that exact legacy service before retrying. It never terminates an unrelated process using the port.
 
