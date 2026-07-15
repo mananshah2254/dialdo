@@ -71,6 +71,7 @@ header{margin-bottom:27px}.eyebrow{font:500 8px 'DM Mono';letter-spacing:1.8px;c
 :focus-visible{outline:2px solid #ff5c35;outline-offset:2px}
 .hero h2{font-size:52px;text-wrap:balance}
 .phone strong{font:700 22px 'DM Mono';color:var(--acid)}
+.phone strong,.assigned-number strong,.quick-success>strong{font-family:'DM Mono',ui-monospace,'SF Mono',Menlo,monospace}
 .phone button{transition:transform .2s}.phone button:hover{transform:scale(1.2)}
 .rings:before{content:"";position:absolute;inset:-14px;border-radius:50%;border:1px dashed #d7ff433d;animation:dialSpin 20s linear infinite}
 @keyframes dialSpin{to{transform:rotate(360deg)}}
