@@ -1,4 +1,5 @@
 import { averageAmplitude } from "./audio.js";
+import { shouldEndCall } from "./call-lifecycle.js";
 import { logger } from "./logger.js";
 import type { Orchestrator } from "./orchestrator.js";
 import type { SpeechService } from "./speech.js";
@@ -18,15 +19,26 @@ export class MediaSession {
   private speaking = false;
   private queued = false;
   private interruptVoicedMs = 0;
+  private ended = false;
+  private pendingMark?: { name: string; resolve: () => void; timer: NodeJS.Timeout };
   private readonly maxChunks = 1500;
   private readonly preRollChunks = 15;
   private readonly speechStartMs = 160;
   private readonly speechStopSilenceMs = 850;
   private readonly interruptStartMs = 240;
 
-  constructor(private ws: { readyState: number; send(data: string): void }, private store: TaskStore, private orchestrator: Orchestrator, private speech: SpeechService) {}
+  constructor(private ws: { readyState: number; send(data: string): void; close?(code?: number, reason?: string): void }, private store: TaskStore, private orchestrator: Orchestrator, private speech: SpeechService) {}
 
   async onMessage(message: Record<string, unknown>) {
+    if (message.event === "mark") {
+      const name = String((message.mark as { name?: string } | undefined)?.name ?? "");
+      if (this.pendingMark?.name === name) {
+        clearTimeout(this.pendingMark.timer); const resolve = this.pendingMark.resolve; this.pendingMark = undefined; resolve();
+      }
+      return;
+    }
+    if (message.event === "stop") { this.endCall("Twilio ended the stream", false); return; }
+    if (this.ended) return;
     if (message.event === "start") {
       const start = message.start as { streamSid?: string; callSid?: string; customParameters?: Record<string, string> };
       this.streamSid = String(message.streamSid ?? start.streamSid ?? "");
@@ -104,17 +116,20 @@ export class MediaSession {
         return;
       }
       const reply = await this.orchestrator.handle(task, transcript, async (progress) => this.play(await this.speech.synthesize(progress)));
-      await this.play(await this.speech.synthesize(reply));
+      const terminal = shouldEndCall(task);
+      await this.play(await this.speech.synthesize(reply), terminal);
+      if (terminal) this.endCall(`Task ${task.status}`);
     } catch (error) {
       logger.error({ err: error, taskId: this.taskId }, "media turn failed");
-      await this.play(await this.speech.synthesize("Sorry, that failed. Please try again."));
+      try { await this.play(await this.speech.synthesize("Sorry, that failed."), true); }
+      finally { this.endCall("Task failed"); }
     } finally {
       this.busy = false;
-      if (this.queued && this.chunks.length) { this.queued = false; await this.flush(); }
+      if (!this.ended && this.queued && this.chunks.length) { this.queued = false; await this.flush(); }
     }
   }
 
-  private async play(audio: Buffer) {
+  private async play(audio: Buffer, waitForPlayback = false) {
     this.speaking = true;
     let interrupted = false;
     for (let offset = 0; offset < audio.length && this.ws.readyState === 1; offset += 160) {
@@ -123,12 +138,28 @@ export class MediaSession {
       await new Promise((resolve) => setTimeout(resolve, 20));
       if (!this.speaking) { interrupted = true; break; }
     }
-    if (this.speaking) this.ws.send(JSON.stringify({ event: "mark", streamSid: this.streamSid, mark: { name: `reply-${Date.now()}` } }));
+    let playbackFinished: Promise<void> | undefined;
+    if (this.speaking) {
+      const markName = `reply-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      if (waitForPlayback) playbackFinished = new Promise<void>((resolve) => {
+        const timer = setTimeout(() => { if (this.pendingMark?.name === markName) this.pendingMark = undefined; resolve(); }, 2_000);
+        this.pendingMark = { name: markName, resolve, timer };
+      });
+      this.ws.send(JSON.stringify({ event: "mark", streamSid: this.streamSid, mark: { name: markName } }));
+    }
     this.speaking = false;
     if (!interrupted && !this.utteranceActive) {
       this.preRoll = [];
       this.candidateVoicedMs = 0;
       this.interruptVoicedMs = 0;
     }
+    if (playbackFinished) await playbackFinished;
+  }
+
+  private endCall(reason: string, closeSocket = true) {
+    if (this.ended) return;
+    this.ended = true; this.queued = false; this.chunks = []; this.preRoll = [];
+    if (this.pendingMark) { clearTimeout(this.pendingMark.timer); this.pendingMark.resolve(); this.pendingMark = undefined; }
+    if (closeSocket && this.ws.readyState === 1) this.ws.close?.(1000, reason.slice(0, 120));
   }
 }

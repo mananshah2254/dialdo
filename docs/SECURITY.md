@@ -43,7 +43,7 @@ In managed mode, Twilio and OpenAI credentials belong only in the central deploy
 - Conditional shutdown is intentionally conservative: the visual model must see explicit completion at at least 90% confidence. Transcription, hidden progress windows, misleading UI, and vision errors can still produce the wrong status; do not use it for safety-critical workloads.
 - General user-level command execution is powerful even without `sudo`. It is separately confirmed, runs without a shell, blocks privilege-escalation and raw disk/power utilities, and should still be disabled or replaced by an allowlist for third-party users.
 - Plugins run inside the trusted Node process. Only install reviewed code. For multi-tenant service, move tool execution into per-user sandboxed workers.
-- The extraction browser uses a fresh isolated profile. Visible UI fallback can use an already signed-in desktop browser, but stops at login, profile selection ambiguity, CAPTCHA, MFA, or payment.
+- The extraction browser uses a fresh isolated profile. Visible UI fallback can use an already signed-in desktop browser. For entertainment services it may select the highlighted/recent profile or the first visible non-Kids profile; it still stops immediately at login, PIN, parental controls, CAPTCHA, MFA, or payment.
 - SQLite is local and not end-to-end encrypted. Protect the macOS account and disk with FileVault; rotate/delete history according to policy.
 
 ## Legal and policy caveats
@@ -60,4 +60,5 @@ In managed mode, Twilio and OpenAI credentials belong only in the central deploy
 - A locked Mac can run file/API tasks, but UI automation may fail or target the wrong window. LaunchAgents run only while the user is logged in.
 - A phone call cannot wake a Mac whose local service and network are suspended. Reliable wake-from-sleep requires separately configured Wake-on-LAN or Apple-supported wake behavior and another always-online device; CallPilot does not pretend otherwise.
 - Browser and app layouts, selectors, modal windows, CAPTCHAs, MFA prompts, consent dialogs, downloads, and rate limits can cause automation failures. “General computer control” is broad but not universal or suitable for unattended irreversible work.
+- After CallPilot speaks a completed, failed, cancelled, or denied outcome, it ends the Twilio session immediately. A dropped network connection can still prevent the final sentence from being heard, but the call-duration limit remains as a backstop.
 - API quotas depend on account tier. Add retry/backoff and provider alerts before high-volume deployment.

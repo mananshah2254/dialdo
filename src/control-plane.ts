@@ -204,7 +204,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     if (!route) return res.type("text/xml").send("<Response><Say>This number is not assigned.</Say><Hangup/></Response>");
     if (devices.get(route.deviceId)?.readyState !== WebSocket.OPEN) return res.type("text/xml").send("<Response><Say>Your CallPilot Mac is offline. Please try again when it is awake and connected.</Say><Hangup/></Response>");
     const stream = `${wsBase(publicUrl)}/media-stream/${route.routeToken}`;
-    return res.type("text/xml").send(`<?xml version="1.0" encoding="UTF-8"?><Response><Say>Automated assistant. Say your PIN.</Say><Connect><Stream url="${xmlEscape(stream)}"><Parameter name="caller" value="${xmlEscape(caller)}"/><Parameter name="calledNumber" value="${xmlEscape(phone)}"/></Stream></Connect></Response>`);
+    return res.type("text/xml").send(`<?xml version="1.0" encoding="UTF-8"?><Response><Say>Automated assistant. Say your PIN.</Say><Connect><Stream url="${xmlEscape(stream)}"><Parameter name="caller" value="${xmlEscape(caller)}"/><Parameter name="calledNumber" value="${xmlEscape(phone)}"/></Stream></Connect><Hangup/></Response>`);
   });
 
   app.use((error: Error & { statusCode?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
@@ -235,8 +235,13 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     ws.send(JSON.stringify({ type: "ready" }));
     ws.on("message", (raw: import("ws").RawData) => {
       try {
-        const message = JSON.parse(raw.toString()) as { type?: string; callId?: string; frame?: string };
+        const message = JSON.parse(raw.toString()) as { type?: string; callId?: string; frame?: string; code?: number; reason?: string };
         if (message.type === "heartbeat") return store.touch(deviceId);
+        if (message.type === "call_end" && message.callId) {
+          const call = calls.get(message.callId);
+          if (call?.deviceId === deviceId && call.ws.readyState === WebSocket.OPEN) call.ws.close(1000, String(message.reason ?? "Task finished").slice(0, 120));
+          return;
+        }
         if (message.type !== "call_frame" || !message.callId || typeof message.frame !== "string") return;
         const call = calls.get(message.callId); if (call?.deviceId === deviceId && call.ws.readyState === WebSocket.OPEN) call.ws.send(message.frame);
       } catch { /* ignore malformed device frames */ }

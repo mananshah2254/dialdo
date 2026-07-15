@@ -47,7 +47,9 @@ async function chooseAction(config: AppConfig, goal: string, screenshot: Buffer,
       model: config.openai.computerModel,
       instructions: `You are operating the currently visible macOS desktop to complete one fixed user-authorized goal.
 Return one action only. Coordinates are normalized 0–1000 across the screenshot.
-Prefer keyboard navigation when reliable. Stop when complete or when blocked by login, password, CAPTCHA, payment, permission prompt, security settings, destructive action, or ambiguity.
+Prefer keyboard navigation when reliable. Stop when complete or when blocked by login, password, CAPTCHA, payment, permission prompt, security settings, destructive action, or material ambiguity.
+An entertainment profile chooser is not material ambiguity. Choose the highlighted/recent profile, otherwise the first visible non-Kids profile, and continue.
+For a requested latest episode, use the newest available season and highest-numbered or explicitly latest episode without asking the caller.
 Never enter credentials, approve permissions, change security settings, purchase anything, delete data, shut down, or expand the goal.
 Use outcome=in_progress for every actionable step. Use action=done and outcome=completed only when the requested result is visibly present.
 Use action=done with outcome=blocked or needs_clarification and a concise summary when continuing is unsafe or genuinely ambiguous.`,
@@ -88,7 +90,7 @@ async function verifyCompletion(config: AppConfig, goal: string, screenshot: Buf
       model: config.openai.computerModel,
       instructions: `Independently verify whether a fixed desktop task is complete from the latest screenshot and action history.
 Be conservative. Complete requires visible evidence that the requested outcome exists, not merely that a button was clicked.
-Use blocked for login, CAPTCHA, payment, permission, security, destructive, or unresolved ambiguity screens. Otherwise use incomplete.`,
+An ordinary entertainment profile chooser is incomplete, not blocked. Use blocked for login, PIN, parental controls, CAPTCHA, payment, permission, security, destructive, or genuinely unresolved ambiguity screens. Otherwise use incomplete.`,
       input: [{ role: "user", content: [
         { type: "input_text", text: `Goal: ${goal}\nActions taken:\n${history.slice(-10).join("\n") || "None"}\nVerify the current visible outcome.` },
         { type: "input_image", image_url: `data:image/png;base64,${screenshot.toString("base64")}`, detail: "low" }
@@ -148,9 +150,9 @@ async function perform(decision: VisualDecision, width: number, height: number) 
 export function registerVisualComputerTool(registry: ToolRegistry, config: AppConfig) {
   const tool: ToolDefinition = {
     name: "visual_computer_task",
-    description: "Open or activate an application, then use screenshots and bounded visual reasoning to achieve and independently verify a visible outcome when no semantic tool fits. Never handles passwords, purchases, security settings, deletion, or power controls.",
+    description: "Open or activate an application or HTTPS page, then use screenshots and bounded visual reasoning to achieve and independently verify a visible outcome when no semantic tool fits. It may choose a safe default entertainment profile, but never handles passwords, purchases, security settings, deletion, or power controls.",
     risk: "dangerous",
-    inputSchema: { type: "object", properties: { application: { type: "string" }, goal: { type: "string" }, maxSteps: { type: "number" } }, required: ["goal"], additionalProperties: false },
+    inputSchema: { type: "object", properties: { application: { type: "string" }, startUrl: { type: "string" }, goal: { type: "string" }, maxSteps: { type: "number" } }, required: ["goal"], additionalProperties: false },
     async execute(input) {
       if (process.platform !== "darwin") return { ok: false, summary: "Visual computer control currently requires macOS." };
       if (!hasOpenAI(config)) return { ok: false, summary: "AI access is required for visual computer control." };
@@ -159,12 +161,21 @@ export function registerVisualComputerTool(registry: ToolRegistry, config: AppCo
       const goal = String(input.goal ?? "").trim().slice(0, 2000);
       if (!goal) return { ok: false, summary: "A visual task goal is required." };
       const application = String(input.application ?? "").replace(/[\r\n]/g, "").trim().slice(0, 100);
-      if (application) {
+      let startUrl = "";
+      if (input.startUrl) {
         try {
-          await execFileAsync("open", ["-a", application], { timeout: 15_000 });
-          await new Promise((resolve) => setTimeout(resolve, 900));
+          const parsed = new URL(String(input.startUrl));
+          if (parsed.protocol !== "https:") return { ok: false, summary: "Visual web tasks require an HTTPS starting page." };
+          startUrl = parsed.toString();
+        } catch { return { ok: false, summary: "The visual task starting page is invalid." }; }
+      }
+      if (application || startUrl) {
+        try {
+          const args = application ? ["-a", application, ...(startUrl ? [startUrl] : [])] : [startUrl];
+          await execFileAsync("open", args, { timeout: 15_000 });
+          await new Promise((resolve) => setTimeout(resolve, 1200));
         } catch {
-          return { ok: false, summary: `${application} could not be opened. Check that it is installed and named correctly.` };
+          return { ok: false, summary: `${application || "The starting page"} could not be opened.` };
         }
       }
       const scopedGoal = application ? `In ${application}: ${goal}` : goal;
@@ -180,7 +191,7 @@ export function registerVisualComputerTool(registry: ToolRegistry, config: AppCo
           const chosen = await chooseAction(config, scopedGoal, await readFile(shot), history); const decision = chosen.decision;
           usage.input_tokens += chosen.usage?.input_tokens ?? 0; usage.output_tokens += chosen.usage?.output_tokens ?? 0;
           if (decision.outcome === "blocked" || decision.outcome === "needs_clarification") {
-            return { ok: false, summary: decision.summary || (decision.outcome === "blocked" ? "The visual task is blocked by a protected or unsafe step." : "The visual task needs clarification."), data: { blocked: true, outcome: decision.outcome, steps: history, usage, usageModel: config.openai.computerModel } };
+            return { ok: false, summary: decision.summary || (decision.outcome === "blocked" ? "The visual task is blocked by a protected or unsafe step." : "The visual task needs clarification."), data: { blocked: true, terminalFailure: true, outcome: decision.outcome, steps: history, usage, usageModel: config.openai.computerModel } };
           }
           if (decision.action === "done") {
             if (decision.outcome !== "completed") {
@@ -196,21 +207,21 @@ export function registerVisualComputerTool(registry: ToolRegistry, config: AppCo
               return { ok: true, summary: verified.check.summary || decision.summary || `Visual task finished after ${history.length} action(s).`, data: { taskComplete: true, evidence: verified.check.evidence, steps: history, usage, usageModel: config.openai.computerModel } };
             }
             if (verified.check.status === "blocked") {
-              return { ok: false, summary: verified.check.summary || "The visual task reached a protected or unsafe step.", data: { blocked: true, evidence: verified.check.evidence, steps: history, usage, usageModel: config.openai.computerModel } };
+              return { ok: false, summary: verified.check.summary || "The visual task reached a protected or unsafe step.", data: { blocked: true, terminalFailure: true, evidence: verified.check.evidence, steps: history, usage, usageModel: config.openai.computerModel } };
             }
             incompleteVerifications += 1;
             history.push(`${step + 1}. independent check found the goal incomplete — ${verified.check.evidence}`);
-            if (incompleteVerifications >= 2) return { ok: false, summary: verified.check.summary || "The requested outcome could not be verified.", data: { evidence: verified.check.evidence, steps: history, usage, usageModel: config.openai.computerModel } };
+            if (incompleteVerifications >= 2) return { ok: false, summary: verified.check.summary || "The requested outcome could not be verified.", data: { terminalFailure: true, evidence: verified.check.evidence, steps: history, usage, usageModel: config.openai.computerModel } };
             continue;
           }
-          if (decision.outcome !== "in_progress") return { ok: false, summary: decision.summary || "The visual task stopped without a safe next action.", data: { steps: history, usage, usageModel: config.openai.computerModel } };
+          if (decision.outcome !== "in_progress") return { ok: false, summary: decision.summary || "The visual task stopped without a safe next action.", data: { terminalFailure: true, steps: history, usage, usageModel: config.openai.computerModel } };
           const actionKey = visualActionFingerprint(decision);
           const duplicateThreshold = decision.action === "type" ? 1 : decision.action === "click" || decision.action === "shortcut" ? 2 : Number.POSITIVE_INFINITY;
           const recentMatches = actionKeys.slice(-duplicateThreshold).filter((key) => key === actionKey).length;
           if (recentMatches >= duplicateThreshold) {
             repeatedProposals += 1;
             history.push(`${step + 1}. skipped repeated ${decision.action} — choose a distinct action or verify completion`);
-            if (repeatedProposals >= 2) return { ok: false, summary: "Visual control stopped because the same action kept repeating without progress.", data: { steps: history, usage, usageModel: config.openai.computerModel } };
+            if (repeatedProposals >= 2) return { ok: false, summary: "Visual control stopped because the same action kept repeating without progress.", data: { terminalFailure: true, steps: history, usage, usageModel: config.openai.computerModel } };
             continue;
           }
           const performed = await perform(decision, size.width, size.height);
@@ -219,7 +230,7 @@ export function registerVisualComputerTool(registry: ToolRegistry, config: AppCo
           repeatedProposals = 0;
           await new Promise((resolve) => setTimeout(resolve, 500));
         }
-        return { ok: false, summary: `Visual task stopped at the ${maxSteps}-step safety limit.`, data: { steps: history, usage, usageModel: config.openai.computerModel } };
+        return { ok: false, summary: `Visual task stopped at the ${maxSteps}-step safety limit.`, data: { terminalFailure: true, steps: history, usage, usageModel: config.openai.computerModel } };
       } finally { await rm(shot, { force: true }); }
     }
   };

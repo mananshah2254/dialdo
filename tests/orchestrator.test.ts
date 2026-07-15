@@ -49,6 +49,15 @@ describe("Orchestrator edge cases", () => {
     expect(executions).toBe(0); store.close();
   });
 
+  it("treats an explicit hang-up request as a terminal call outcome", async () => {
+    const { appConfig, store, tools, notifier } = await setup();
+    const brain = { decide: async () => ({ speech: "unused", done: false }) } as unknown as AgentBrain;
+    const orchestrator = new Orchestrator(appConfig, store, tools, new SecurityPolicy(appConfig), brain, notifier);
+    const task = await orchestrator.start("CALL", "+13125550101");
+    expect(await orchestrator.handle(task, "end the call")).toBe("Okay, ending the call.");
+    expect(task.status).toBe("denied"); store.close();
+  });
+
   it("executes no more than twelve actions in one workflow", async () => {
     const { appConfig, store, tools, notifier } = await setup(); let executions = 0; let decisions = 0;
     tools.register({ name: "step", description: "test", risk: "read", inputSchema: { type: "object", properties: { index: { type: "number" } }, required: ["index"], additionalProperties: false }, execute: async () => { executions += 1; return { ok: true, summary: "step complete" }; } });
@@ -133,6 +142,16 @@ describe("Orchestrator edge cases", () => {
     await orchestrator.handle(task, "complete the complex task");
     expect(models).toEqual([appConfig.openai.model, appConfig.openai.computerModel]);
     expect(task.status).toBe("failed"); store.close();
+  });
+
+  it("terminates a visual dead-end immediately without another planning call", async () => {
+    const { appConfig, store, tools, notifier } = await setup(); let decisions = 0;
+    tools.register({ name: "visual", description: "test", risk: "read", inputSchema: { type: "object", properties: {} }, execute: async () => ({ ok: false, summary: "A login screen requires the user.", data: { terminalFailure: true } }) });
+    const brain = { decide: async (): Promise<AgentDecision> => { decisions += 1; return { speech: "starting", done: false, toolCall: { name: "visual", arguments: {} } }; } } as unknown as AgentBrain;
+    const orchestrator = new Orchestrator(appConfig, store, tools, new SecurityPolicy(appConfig), brain, notifier);
+    const task = await orchestrator.start("CALL", "+13125550101");
+    expect(await orchestrator.handle(task, "play it")).toContain("login screen");
+    expect(decisions).toBe(1); expect(task.status).toBe("failed"); store.close();
   });
 
   it("prevents overlapping calls from controlling the same Mac", async () => {

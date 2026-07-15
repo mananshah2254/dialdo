@@ -15,6 +15,7 @@ import { config, type AppConfig } from "./config.js";
 import { GoogleService } from "./integrations/google.js";
 import { logger } from "./logger.js";
 import { MediaSession } from "./media-session.js";
+import { conversationRelayResponse } from "./call-lifecycle.js";
 import { Notifier } from "./notifier.js";
 import { Orchestrator } from "./orchestrator.js";
 import { DeviceRelay } from "./device-relay.js";
@@ -25,7 +26,7 @@ import { SecurityPolicy } from "./security.js";
 import { hashPin } from "./security.js";
 import { TaskStore } from "./store.js";
 import { SpeechService } from "./speech.js";
-import { mediaVoiceXml, validateTwilioRequest, validateTwilioWebSocket, voiceXml } from "./twilio.js";
+import { completionVoiceXml, mediaVoiceXml, validateTwilioRequest, validateTwilioWebSocket, voiceXml } from "./twilio.js";
 import type { UserProfile } from "./types.js";
 
 export type DesktopRuntime = {
@@ -404,7 +405,15 @@ export async function createApp(appConfig: AppConfig = config, desktopRuntime?: 
       : voiceXml(appConfig, pinRequired);
     res.type("text/xml").send(xml);
   });
-  app.post("/twilio/complete", (_req, res) => res.type("text/xml").send("<Response><Hangup/></Response>"));
+  app.post("/twilio/complete", (req, res) => {
+    if (!validateTwilioRequest(req, appConfig)) return res.status(403).send("Invalid signature");
+    let speech = "";
+    try {
+      const handoff = JSON.parse(String(req.body.HandoffData ?? req.body.handoffData ?? "{}")) as { speech?: unknown };
+      speech = typeof handoff.speech === "string" ? handoff.speech : "";
+    } catch { /* finish silently when no valid handoff payload exists */ }
+    return res.type("text/xml").send(completionVoiceXml(speech));
+  });
   app.get("/auth/google/start", localOnly, (req, res) => {
     const userId = String(req.query.user ?? "");
     if (!store.getUser(userId)) return res.status(404).send("Unknown user.");
@@ -445,11 +454,13 @@ export async function createApp(appConfig: AppConfig = config, desktopRuntime?: 
           const task = store.get(taskId);
           if (!task) return;
           const speech = await orchestrator.handle(task, String(message.voicePrompt ?? ""));
-          ws.send(JSON.stringify({ type: "text", token: speech, last: true, interruptible: true, preemptible: true }));
+          ws.send(JSON.stringify(conversationRelayResponse(task, speech)));
         }
       } catch (error) {
         logger.error({ err: error, taskId }, "conversation relay turn failed");
-        ws.send(JSON.stringify({ type: "text", token: "Sorry, that failed. Try again.", last: true }));
+        const task = taskId ? store.get(taskId) : undefined;
+        if (task) { task.status = "failed"; task.error = "The phone turn failed unexpectedly."; await store.put(task); }
+        ws.send(JSON.stringify({ type: "end", handoffData: JSON.stringify({ reasonCode: "task-failed", speech: "Sorry, that failed." }) }));
       }
     });
   });

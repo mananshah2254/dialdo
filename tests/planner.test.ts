@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { wantsFirstYoutubeResult } from "../src/agent.js";
-import { conciseSpeech, parseApplicationDownloadRequest, parseBulkOpenRequest, parseConditionalStatusCheck, parseEmergencyLockdown, parseGoalAdvance, parseGoalDefinition, parsePdfSummaryRequest, parseWorkflowRequest, parseYoutubePlayRequest } from "../src/agent.js";
+import { conciseSpeech, parseApplicationDownloadRequest, parseBulkOpenRequest, parseConditionalStatusCheck, parseEmergencyLockdown, parseGoalAdvance, parseGoalDefinition, parseNetflixPlayRequest, parsePdfSummaryRequest, parseWorkflowRequest, parseYoutubePlayRequest } from "../src/agent.js";
 import { actionFingerprint, describeAction } from "../src/orchestrator.js";
 import { responseText } from "../src/openai.js";
 import { ToolRegistry } from "../src/plugins/registry.js";
@@ -16,6 +16,14 @@ describe("planner loop safety", () => {
     expect(parseApplicationDownloadRequest("Open Chrome, go to Discord, download Discord for Mac, and just keep it")).toBe("Discord");
     expect(parseApplicationDownloadRequest("Open Discord")).toBeUndefined();
     expect(describeAction("download_application_installer", { application: "Discord" })).toContain("official Discord Mac installer");
+  });
+  it("routes Netflix playback with a safe profile default and a direct search page", () => {
+    const request = parseNetflixPlayRequest("Open a Chrome tab, open Netflix, search for India's Got Talent, and play the latest episode");
+    expect(request).toMatchObject({ application: "Google Chrome", maxSteps: 12 });
+    expect(request?.startUrl).toBe("https://www.netflix.com/search?q=India's%20Got%20Talent");
+    expect(request?.goal).toContain("first visible non-Kids profile");
+    expect(request?.goal).toContain("highest-numbered");
+    expect(parseNetflixPlayRequest("Open Netflix")).toBeUndefined();
   });
   it("treats reworded YouTube searches as the same action", () => {
     const first = actionFingerprint({ name: "web_search", input: { service: "youtube", query: "YouTube football streams live" } });

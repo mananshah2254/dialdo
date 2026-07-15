@@ -208,7 +208,7 @@ export class Orchestrator {
     if (/^(thanks|thank you|perfect|great)[.! ]*$/i.test(utterance.trim())) return this.speak(task, "You're welcome.");
     if (/^(hello|hi|hey|are you there)[?!. ]*$/i.test(utterance.trim())) return this.speak(task, "I'm here. What do you need?");
     if (/^(help|what can you do)[?!. ]*$/i.test(utterance.trim())) return this.speak(task, "I can handle files, apps, web tasks, messages, meetings, documents, and Mac controls.");
-    if (/^(cancel|never\s*mind)[?!. ]*$/i.test(utterance.trim())) return this.speak(task, "Nothing is waiting for approval.");
+    if (/^(cancel|never\s*mind|hang\s*up|end (?:the )?call|goodbye|bye)[?!. ]*$/i.test(utterance.trim())) return this.finish(task, "denied", "Okay, ending the call.");
     if (/^(repeat|say that again)[?!. ]*$/i.test(utterance.trim())) {
       const previous = [...task.transcript].reverse().find((line) => line.speaker === "agent")?.text;
       return this.speak(task, previous || "There's nothing to repeat yet.");
@@ -311,11 +311,12 @@ export class Orchestrator {
     task.status = "running";
     this.store.audit(task.id, "tool_finished", { name, ok: result.ok, summary: result.summary });
     const model = user?.model ?? this.config.openai.model;
-    const resultData = result.data as { usage?: { input_tokens?: number; output_tokens?: number }; usageModel?: string } | undefined;
+    const resultData = result.data as { usage?: { input_tokens?: number; output_tokens?: number }; usageModel?: string; terminalFailure?: boolean } | undefined;
     if (resultData?.usage) task.usage = addUsage(task.usage, {
       inputTokens: resultData.usage.input_tokens ?? 0,
       outputTokens: resultData.usage.output_tokens ?? 0
     }, resultData.usageModel ?? model);
+    if (!result.ok && resultData?.terminalFailure) return this.finish(task, "failed", `I couldn't finish that. ${result.summary}`);
     if (result.ok && (resultData as { taskComplete?: boolean } | undefined)?.taskComplete && !plan) {
       task.status = "completed"; await this.store.put(task);
       this.authorizedTasks.delete(task.id);

@@ -18,7 +18,9 @@ Use check_task_status for conditional render/export/download checks. It must not
 Use dictate_to_document for existing notes including Word files, research_to_spreadsheet for .xlsx output, and the profile email when the caller says "email me".
 For a PDF summary saved as a new Desktop text file, use summarize_document once when the source is known. It reads the PDF directly, avoids overwriting, and can open the source or result; do not split it into screen clicks, read_document, and write_text_file.
 If the caller names a PDF but its folder is unknown, use find_files first and pass the resolved path to summarize_document.
-For authenticated Netflix or Spotify controls, use visual_computer_task only when the session is already signed in; stop at login or profile ambiguity.
+For Netflix or Spotify controls, inspect the visible session instead of asking whether it is signed in. Stop only at an actual login, PIN, parental-control, payment, or CAPTCHA screen.
+At a Netflix profile chooser, use the highlighted/recent profile; otherwise choose the first visible non-Kids profile. This reversible choice never needs clarification.
+For "latest episode," use the newest available season and highest-numbered/latest episode, start playback, and verify video is playing.
 When the caller asks to play or watch the first YouTube result, use play_youtube exactly once. web_search only displays a results page.
 Never repeat a successful tool with reworded arguments. Use the execution ledger and success criteria to choose a different action, recover safely, or finish.
 Use visual_computer_task only as a fallback for an unfamiliar visible interface, never for credentials, permissions, purchases, security settings, deletion, or power controls.
@@ -129,6 +131,8 @@ export class AgentBrain {
   async decide(task: TaskRecord, utterance: string, toolResult?: ToolResult, model?: string, plannerContext?: PlannerContext): Promise<AgentDecision> {
     if (!toolResult) {
       if (parseEmergencyLockdown(utterance)) return { speech: "Understood.", done: false, toolCall: { name: "emergency_lockdown", arguments: {} } };
+      const netflixPlay = parseNetflixPlayRequest(utterance);
+      if (netflixPlay) return { speech: "I'll start the latest matching Netflix episode.", done: false, toolCall: { name: "visual_computer_task", arguments: netflixPlay } };
       const applicationDownload = parseApplicationDownloadRequest(utterance);
       if (applicationDownload) return { speech: `I'll download the official ${applicationDownload} installer.`, done: false, toolCall: { name: "download_application_installer", arguments: { application: applicationDownload } } };
       const youtubePlay = parseYoutubePlayRequest(utterance);
@@ -216,6 +220,25 @@ export function parseApplicationDownloadRequest(text: string) {
   if (!/\bdiscord\b/i.test(text)) return undefined;
   if (!/\b(download|get|save|keep)\b/i.test(text) || !/\b(app|installer|dmg|mac|macos|discord)\b/i.test(text)) return undefined;
   return "Discord";
+}
+
+export function parseNetflixPlayRequest(text: string) {
+  if (!/\bnetflix\b/i.test(text) || !/\b(play|watch|start)\b/i.test(text)) return undefined;
+  const searched = text.match(/\bsearch(?:\s+netflix)?\s+for\s+["“']?(.+?)["”']?(?=\s*(?:,|\band\b|\bthen\b)\s*(?:play|watch|start)\b|$)/i)?.[1]
+    ?? text.match(/\b(?:play|watch|start)\s+(?:the\s+)?(?:latest|newest|most recent)?\s*(?:episode\s+of\s+)?["“']?(.+?)["”']?\s+(?:on|in)\s+netflix\b/i)?.[1];
+  const title = searched?.trim().replace(/[.,;]+$/, "").slice(0, 250);
+  if (!title) return undefined;
+  const latest = /\b(latest|newest|most recent)\s+episode\b/i.test(text);
+  const query = encodeURIComponent(title);
+  const episodeGoal = latest
+    ? "Open the newest available season and play its highest-numbered or explicitly latest episode."
+    : "Open the best matching title and start playback.";
+  return {
+    application: "Google Chrome",
+    startUrl: `https://www.netflix.com/search?q=${query}`,
+    goal: `Use the existing Netflix session. If profiles appear, choose the highlighted profile or otherwise the first visible non-Kids profile. Find “${title}”. ${episodeGoal} Verify that video playback has started.`,
+    maxSteps: 12
+  };
 }
 
 export function parseConditionalStatusCheck(text: string) {

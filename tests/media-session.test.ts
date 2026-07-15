@@ -1,12 +1,30 @@
 import { describe, expect, it } from "vitest";
 import type WebSocket from "ws";
 import { MediaSession } from "../src/media-session.js";
+import { conversationRelayResponse, shouldEndCall } from "../src/call-lifecycle.js";
+import { VirtualMediaSocket } from "../src/device-relay.js";
 import type { Orchestrator } from "../src/orchestrator.js";
 import type { SpeechService } from "../src/speech.js";
 import type { TaskStore } from "../src/store.js";
 import type { TaskRecord } from "../src/types.js";
 
 describe("MediaSession barge-in", () => {
+  it("classifies every terminal outcome and emits a ConversationRelay end event", () => {
+    for (const status of ["completed", "failed", "denied"] as const) expect(shouldEndCall({ status })).toBe(true);
+    for (const status of ["authenticating", "listening", "awaiting_confirmation", "running"] as const) expect(shouldEndCall({ status })).toBe(false);
+    const terminal = conversationRelayResponse({ status: "completed" }, "Done. Playback started.");
+    expect(terminal).toMatchObject({ type: "end" }); expect(JSON.parse(String((terminal as { handoffData: string }).handoffData))).toMatchObject({ reasonCode: "task-completed", speech: "Done. Playback started." });
+    expect(conversationRelayResponse({ status: "listening" }, "What do you need?")).toMatchObject({ type: "text", last: true });
+  });
+
+  it("forwards a managed call-end signal exactly once to the gateway", () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const relay = { readyState: 1, send: (value: string) => sent.push(JSON.parse(value) as Record<string, unknown>) } as unknown as WebSocket;
+    const socket = new VirtualMediaSocket(relay, "call-123");
+    socket.close(1000, "Task completed"); socket.close(1000, "duplicate");
+    expect(sent).toEqual([{ type: "call_end", callId: "call-123", code: 1000, reason: "Task completed" }]);
+  });
+
   it("ignores a brief noise spike and interrupts after sustained speech", async () => {
     const sent: Array<Record<string, unknown>> = [];
     const ws = { readyState: 1, send: (value: string) => sent.push(JSON.parse(value) as Record<string, unknown>) } as unknown as WebSocket;
@@ -44,5 +62,31 @@ describe("MediaSession barge-in", () => {
     for (let index = 0; index < 43; index += 1) await session.onMessage(silence);
     expect(capturedBytes).toBeGreaterThanOrEqual(58 * 160);
     expect(handled).toEqual(["Open Chrome"]);
+  });
+
+  it("waits for final audio playback and closes the call immediately after completion", async () => {
+    const sent: Array<Record<string, unknown>> = []; const closed: Array<{ code?: number; reason?: string }> = [];
+    const now = new Date().toISOString();
+    const task: TaskRecord = { id: "task", callSid: "call", caller: "+13125550101", createdAt: now, updatedAt: now, status: "listening", title: "test", transcript: [] };
+    let session!: MediaSession;
+    const ws = {
+      readyState: 1,
+      send: (value: string) => {
+        const message = JSON.parse(value) as Record<string, unknown>; sent.push(message);
+        if (message.event === "mark") queueMicrotask(() => { void session.onMessage({ event: "mark", mark: message.mark }); });
+      },
+      close: (code?: number, reason?: string) => { closed.push({ code, reason }); }
+    } as unknown as WebSocket;
+    const orchestrator = { start: async () => task, handle: async () => { task.status = "completed"; return "Done. Playback started."; } } as unknown as Orchestrator;
+    const speech = { transcribe: async () => "play it", synthesize: async () => Buffer.alloc(320) } as unknown as SpeechService;
+    const store = { get: () => task } as unknown as TaskStore;
+    session = new MediaSession(ws, store, orchestrator, speech);
+    await session.onMessage({ event: "start", streamSid: "stream", start: { callSid: "call", customParameters: {} } });
+    const silence = { event: "media", media: { track: "inbound", payload: Buffer.alloc(160, 0xff).toString("base64") } };
+    const speechFrame = { event: "media", media: { track: "inbound", payload: Buffer.alloc(160, 0).toString("base64") } };
+    for (let index = 0; index < 10; index += 1) await session.onMessage(speechFrame);
+    for (let index = 0; index < 43; index += 1) await session.onMessage(silence);
+    expect(sent.some((message) => message.event === "mark")).toBe(true);
+    expect(closed).toEqual([{ code: 1000, reason: "Task completed" }]);
   });
 });

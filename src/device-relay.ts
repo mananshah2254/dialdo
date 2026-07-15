@@ -8,7 +8,7 @@ import type { TaskStore } from "./store.js";
 
 type RelayEnvelope = { type?: string; callId?: string; frame?: string };
 
-class VirtualMediaSocket {
+export class VirtualMediaSocket {
   readyState: number = WebSocket.OPEN;
   constructor(private relay: WebSocket, private callId: string) {}
   send(data: string) {
@@ -16,7 +16,12 @@ class VirtualMediaSocket {
       this.relay.send(JSON.stringify({ type: "call_frame", callId: this.callId, frame: data }));
     }
   }
-  close() { this.readyState = WebSocket.CLOSED; }
+  close(code = 1000, reason = "Task finished") {
+    if (this.readyState !== WebSocket.OPEN) return;
+    this.readyState = WebSocket.CLOSED;
+    if (this.relay.readyState === WebSocket.OPEN) this.relay.send(JSON.stringify({ type: "call_end", callId: this.callId, code, reason }));
+  }
+  remoteClose() { this.readyState = WebSocket.CLOSED; }
 }
 
 export class DeviceRelay {
@@ -84,7 +89,7 @@ export class DeviceRelay {
       return;
     }
     if (message.type === "call_close") {
-      this.sessions.get(message.callId)?.socket.close(); this.sessions.delete(message.callId); return;
+      this.sessions.get(message.callId)?.socket.remoteClose(); this.sessions.delete(message.callId); return;
     }
     if (message.type !== "call_frame" || typeof message.frame !== "string") return;
     const active = this.sessions.get(message.callId); if (!active) return;

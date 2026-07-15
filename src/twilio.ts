@@ -44,6 +44,14 @@ export function voiceXml(config: AppConfig, pinRequired = config.requirePin && B
   return response.toString();
 }
 
+export function completionVoiceXml(speech?: string) {
+  const response = new twilio.twiml.VoiceResponse();
+  const concise = String(speech ?? "").replace(/\s+/g, " ").trim().slice(0, 500);
+  if (concise) response.say(concise);
+  response.hangup();
+  return response.toString();
+}
+
 function xmlEscape(value: string) {
   return value.replace(/[<>&"']/g, (char) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[char]!);
 }
@@ -54,7 +62,7 @@ export function mediaVoiceXml(config: AppConfig, caller: string, calledNumber: s
   const greeting = pinRequired
     ? "Automated assistant. Say your PIN."
     : "CallPilot here. What do you need?";
-  return `<?xml version="1.0" encoding="UTF-8"?><Response><Say>${xmlEscape(greeting)}</Say><Connect><Stream url="${xmlEscape(wsUrl)}"><Parameter name="caller" value="${xmlEscape(caller)}" /><Parameter name="calledNumber" value="${xmlEscape(calledNumber)}" /></Stream></Connect></Response>`;
+  return `<?xml version="1.0" encoding="UTF-8"?><Response><Say>${xmlEscape(greeting)}</Say><Connect><Stream url="${xmlEscape(wsUrl)}"><Parameter name="caller" value="${xmlEscape(caller)}" /><Parameter name="calledNumber" value="${xmlEscape(calledNumber)}" /></Stream></Connect><Hangup/></Response>`;
 }
 
 export function validateTwilioWebSocket(signature: string | undefined, config: AppConfig, path: string) {
