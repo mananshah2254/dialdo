@@ -19,6 +19,24 @@ export type ManagedNumber = {
   createdAt: string;
 };
 
+export type BillingAccount = {
+  deviceId: string;
+  customerId?: string;
+  subscriptionId?: string;
+  status?: string;
+  currentPeriodEnd?: string;
+  cancelAtPeriodEnd: boolean;
+  email?: string;
+  updatedAt: string;
+};
+
+export type MonthlyUsage = {
+  period: string;
+  aiRequests: number;
+  smsMessages: number;
+  callSeconds: number;
+};
+
 function tokenHash(token: string) {
   return createHash("sha256").update(token).digest();
 }
@@ -51,6 +69,32 @@ export class ControlPlaneStore {
         FOREIGN KEY(device_id) REFERENCES devices(id) ON DELETE CASCADE
       );
       CREATE INDEX IF NOT EXISTS idx_phone_route ON phone_numbers(route_token);
+      CREATE TABLE IF NOT EXISTS billing_accounts (
+        device_id TEXT PRIMARY KEY,
+        customer_id TEXT UNIQUE,
+        subscription_id TEXT UNIQUE,
+        status TEXT,
+        current_period_end TEXT,
+        cancel_at_period_end INTEGER NOT NULL DEFAULT 0,
+        email TEXT,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY(device_id) REFERENCES devices(id) ON DELETE CASCADE
+      );
+      CREATE TABLE IF NOT EXISTS billing_events (
+        event_id TEXT PRIMARY KEY,
+        event_type TEXT NOT NULL,
+        processed_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS monthly_usage (
+        device_id TEXT NOT NULL,
+        period TEXT NOT NULL,
+        ai_requests INTEGER NOT NULL DEFAULT 0,
+        sms_messages INTEGER NOT NULL DEFAULT 0,
+        call_seconds INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY(device_id, period),
+        FOREIGN KEY(device_id) REFERENCES devices(id) ON DELETE CASCADE
+      );
     `);
   }
 
@@ -115,6 +159,84 @@ export class ControlPlaneStore {
 
   listAssignedNumbers() {
     return (this.database().prepare("SELECT phone_number FROM phone_numbers").all() as Array<{ phone_number: string }>).map((row) => row.phone_number);
+  }
+
+  getBillingAccount(deviceId: string): BillingAccount | undefined {
+    const row = this.database().prepare("SELECT * FROM billing_accounts WHERE device_id = ?").get(deviceId) as Record<string, unknown> | undefined;
+    return row?.device_id ? this.billingAccountFromRow(row) : undefined;
+  }
+
+  findBillingAccount(input: { customerId?: string; subscriptionId?: string }) {
+    if (input.subscriptionId) {
+      const row = this.database().prepare("SELECT * FROM billing_accounts WHERE subscription_id = ?").get(input.subscriptionId) as Record<string, unknown> | undefined;
+      if (row?.device_id) return this.billingAccountFromRow(row);
+    }
+    if (input.customerId) {
+      const row = this.database().prepare("SELECT * FROM billing_accounts WHERE customer_id = ?").get(input.customerId) as Record<string, unknown> | undefined;
+      if (row?.device_id) return this.billingAccountFromRow(row);
+    }
+    return undefined;
+  }
+
+  upsertBillingAccount(input: Omit<BillingAccount, "updatedAt">) {
+    const updatedAt = new Date().toISOString();
+    this.database().prepare(`
+      INSERT INTO billing_accounts(device_id, customer_id, subscription_id, status, current_period_end, cancel_at_period_end, email, updated_at)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(device_id) DO UPDATE SET
+        customer_id = COALESCE(excluded.customer_id, billing_accounts.customer_id),
+        subscription_id = COALESCE(excluded.subscription_id, billing_accounts.subscription_id),
+        status = COALESCE(excluded.status, billing_accounts.status),
+        current_period_end = COALESCE(excluded.current_period_end, billing_accounts.current_period_end),
+        cancel_at_period_end = excluded.cancel_at_period_end,
+        email = COALESCE(excluded.email, billing_accounts.email),
+        updated_at = excluded.updated_at
+    `).run(input.deviceId, input.customerId ?? null, input.subscriptionId ?? null, input.status ?? null, input.currentPeriodEnd ?? null, input.cancelAtPeriodEnd ? 1 : 0, input.email ?? null, updatedAt);
+    return this.getBillingAccount(input.deviceId)!;
+  }
+
+  recordBillingEvent(eventId: string, eventType: string) {
+    const result = this.database().prepare("INSERT OR IGNORE INTO billing_events(event_id, event_type, processed_at) VALUES(?, ?, ?)")
+      .run(eventId, eventType, new Date().toISOString());
+    return result.changes > 0;
+  }
+
+  hasBillingEvent(eventId: string) {
+    return Boolean(this.database().prepare("SELECT 1 AS found FROM billing_events WHERE event_id = ?").get(eventId));
+  }
+
+  getMonthlyUsage(deviceId: string, period = new Date().toISOString().slice(0, 7)): MonthlyUsage {
+    const row = this.database().prepare("SELECT period, ai_requests, sms_messages, call_seconds FROM monthly_usage WHERE device_id = ? AND period = ?")
+      .get(deviceId, period) as Record<string, unknown> | undefined;
+    return {
+      period,
+      aiRequests: Number(row?.ai_requests ?? 0),
+      smsMessages: Number(row?.sms_messages ?? 0),
+      callSeconds: Number(row?.call_seconds ?? 0)
+    };
+  }
+
+  incrementMonthlyUsage(deviceId: string, field: "ai_requests" | "sms_messages" | "call_seconds", amount = 1, period = new Date().toISOString().slice(0, 7)) {
+    if (!Number.isFinite(amount) || amount < 0) throw new Error("Usage amount must be non-negative.");
+    const now = new Date().toISOString();
+    this.database().prepare(`
+      INSERT INTO monthly_usage(device_id, period, ${field}, updated_at) VALUES(?, ?, ?, ?)
+      ON CONFLICT(device_id, period) DO UPDATE SET ${field} = ${field} + excluded.${field}, updated_at = excluded.updated_at
+    `).run(deviceId, period, Math.round(amount), now);
+    return this.getMonthlyUsage(deviceId, period);
+  }
+
+  private billingAccountFromRow(row: Record<string, unknown>): BillingAccount {
+    return {
+      deviceId: String(row.device_id),
+      ...(row.customer_id ? { customerId: String(row.customer_id) } : {}),
+      ...(row.subscription_id ? { subscriptionId: String(row.subscription_id) } : {}),
+      ...(row.status ? { status: String(row.status) } : {}),
+      ...(row.current_period_end ? { currentPeriodEnd: String(row.current_period_end) } : {}),
+      cancelAtPeriodEnd: Boolean(row.cancel_at_period_end),
+      ...(row.email ? { email: String(row.email) } : {}),
+      updatedAt: String(row.updated_at)
+    };
   }
 
   close() { this.db?.close(); }

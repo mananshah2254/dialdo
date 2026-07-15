@@ -1,0 +1,130 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import type { BillingAccount, MonthlyUsage } from "./control-plane-store.js";
+
+export type BillingConfig = {
+  enabled: boolean;
+  freeUntil: Date;
+  monthlyPriceCents: number;
+  currency: string;
+  graceDays: number;
+  maxAiRequests: number;
+  maxSmsMessages: number;
+  maxCallMinutes: number;
+  stripeSecretKey?: string;
+  stripePriceId?: string;
+  stripeWebhookSecret?: string;
+  publicUrl: string;
+};
+
+export type BillingEntitlement = {
+  allowed: boolean;
+  state: "disabled" | "launch_free" | "trialing" | "active" | "grace" | "inactive";
+  message: string;
+  freeUntil: string;
+  monthlyPriceCents: number;
+  currency: string;
+  currentPeriodEnd?: string;
+  cancelAtPeriodEnd: boolean;
+};
+
+export function billingEntitlement(account: BillingAccount | undefined, config: BillingConfig, now = new Date()): BillingEntitlement {
+  const common = {
+    freeUntil: config.freeUntil.toISOString(), monthlyPriceCents: config.monthlyPriceCents,
+    currency: config.currency, currentPeriodEnd: account?.currentPeriodEnd, cancelAtPeriodEnd: account?.cancelAtPeriodEnd ?? false
+  };
+  if (!config.enabled) return { ...common, allowed: true, state: "disabled", message: "Billing is disabled." };
+  if (now < config.freeUntil) return { ...common, allowed: true, state: "launch_free", message: "Free launch access is active." };
+  if (account?.status === "trialing") return { ...common, allowed: true, state: "trialing", message: "Your trial is active." };
+  if (account?.status === "active") {
+    const periodEnd = account?.currentPeriodEnd ? new Date(account.currentPeriodEnd) : undefined;
+    const allowed = account?.status === "active" && (!periodEnd || periodEnd > now);
+    return { ...common, allowed, state: allowed ? "active" : "inactive", message: allowed ? "Your subscription is active." : "Your subscription is inactive." };
+  }
+  if (account?.status === "past_due") {
+    const graceEnd = new Date(new Date(account.updatedAt).getTime() + config.graceDays * 86_400_000);
+    if (now < graceEnd) return { ...common, allowed: true, state: "grace", message: "Payment needs attention. CallPilot remains active during the grace period." };
+  }
+  return { ...common, allowed: false, state: "inactive", message: "A $4.99 monthly subscription is required to use CallPilot." };
+}
+
+export function billingStatus(account: BillingAccount | undefined, usage: MonthlyUsage, config: BillingConfig, now = new Date()) {
+  return {
+    ...billingEntitlement(account, config, now),
+    hasSubscription: Boolean(account?.subscriptionId),
+    configured: Boolean(config.stripeSecretKey && config.stripePriceId && config.stripeWebhookSecret),
+    usage,
+    limits: { aiRequests: config.maxAiRequests, smsMessages: config.maxSmsMessages, callMinutes: config.maxCallMinutes },
+    plan: { name: "CallPilot Personal", interval: "month", dedicatedNumber: true }
+  };
+}
+
+async function stripeRequest(config: BillingConfig, path: string, body: URLSearchParams, idempotencyKey?: string) {
+  if (!config.stripeSecretKey) throw Object.assign(new Error("Stripe is not configured yet."), { statusCode: 503 });
+  const response = await fetch(`https://api.stripe.com/v1/${path}`, {
+    method: "POST",
+    headers: {
+      authorization: `Basic ${Buffer.from(`${config.stripeSecretKey}:`).toString("base64")}`,
+      "content-type": "application/x-www-form-urlencoded",
+      ...(idempotencyKey ? { "idempotency-key": idempotencyKey } : {})
+    },
+    body,
+    signal: AbortSignal.timeout(30_000)
+  });
+  const result = await response.json() as Record<string, unknown>;
+  if (!response.ok) {
+    const stripeError = result.error as Record<string, unknown> | undefined;
+    throw Object.assign(new Error(String(stripeError?.message ?? `Stripe request failed (${response.status}).`)), { statusCode: 502 });
+  }
+  return result;
+}
+
+export async function createCheckoutSession(config: BillingConfig, input: { deviceId: string; account?: BillingAccount; email?: string }) {
+  if (!config.stripePriceId) throw Object.assign(new Error("The Stripe price is not configured yet."), { statusCode: 503 });
+  const body = new URLSearchParams({
+    mode: "subscription",
+    "line_items[0][price]": config.stripePriceId,
+    "line_items[0][quantity]": "1",
+    client_reference_id: input.deviceId,
+    "metadata[deviceId]": input.deviceId,
+    "subscription_data[metadata][deviceId]": input.deviceId,
+    success_url: `${config.publicUrl}/billing/success?session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${config.publicUrl}/billing/cancel`,
+    allow_promotion_codes: "true",
+    payment_method_collection: "always"
+  });
+  if (input.account?.customerId) body.set("customer", input.account.customerId);
+  else if (input.email) body.set("customer_email", input.email);
+  const trialEnd = Math.floor(config.freeUntil.getTime() / 1000);
+  if (config.freeUntil.getTime() - Date.now() > 48 * 60 * 60_000) body.set("subscription_data[trial_end]", String(trialEnd));
+  const session = await stripeRequest(config, "checkout/sessions", body, `checkout-${input.deviceId}-${new Date().toISOString().slice(0, 10)}`);
+  if (!session.url) throw Object.assign(new Error("Stripe did not return a checkout link."), { statusCode: 502 });
+  return { url: String(session.url), sessionId: String(session.id) };
+}
+
+export async function createPortalSession(config: BillingConfig, account: BillingAccount | undefined) {
+  if (!account?.customerId) throw Object.assign(new Error("Start a subscription before opening billing management."), { statusCode: 409 });
+  const session = await stripeRequest(config, "billing_portal/sessions", new URLSearchParams({ customer: account.customerId, return_url: config.publicUrl }));
+  if (!session.url) throw Object.assign(new Error("Stripe did not return a billing portal link."), { statusCode: 502 });
+  return { url: String(session.url) };
+}
+
+export function verifyStripeWebhook(rawBody: Buffer, signatureHeader: string | undefined, secret: string | undefined, nowSeconds = Math.floor(Date.now() / 1000)) {
+  if (!secret || !signatureHeader) return false;
+  const values = new Map<string, string[]>();
+  for (const item of signatureHeader.split(",")) {
+    const [key, value] = item.split("=", 2); if (!key || !value) continue;
+    values.set(key, [...(values.get(key) ?? []), value]);
+  }
+  const timestamp = Number(values.get("t")?.[0]);
+  if (!Number.isFinite(timestamp) || Math.abs(nowSeconds - timestamp) > 300) return false;
+  const expected = Buffer.from(createHmac("sha256", secret).update(`${timestamp}.${rawBody.toString("utf8")}`).digest("hex"));
+  return (values.get("v1") ?? []).some((signature) => {
+    const actual = Buffer.from(signature);
+    return actual.length === expected.length && timingSafeEqual(actual, expected);
+  });
+}
+
+export function unixDate(value: unknown) {
+  const seconds = Number(value);
+  return Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000).toISOString() : undefined;
+}

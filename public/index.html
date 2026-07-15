@@ -103,6 +103,12 @@
     <section id="setup" class="view">
       <div class="section-page"><p class="eyebrow">GO LIVE</p><h2>Connection setup</h2><p>Three services connect the phone edge to the private agent on this computer.</p></div>
       <article id="desktopSetupCard" class="card desktop-setup-card" hidden><div><span class="live"><i></i> MAC APP</span><h3>Guided configuration</h3><p>Update providers, tunnel, startup behavior, permissions, and the owner profile without Terminal or an <code>.env</code> file.</p></div><button id="openOnboarding" class="primary">Open setup assistant</button></article>
+      <article id="billingCard" class="card billing-card" hidden>
+        <div class="billing-offer"><span id="billingBadge">LAUNCH OFFER</span><h3 id="billingTitle">Free through August 15</h3><p id="billingMessage">Then $4.99/month for your personal number and Mac agent. Cancel anytime.</p></div>
+        <div class="billing-price"><strong><small>$</small>4.99</strong><span>per month<br>after launch</span></div>
+        <div class="billing-usage"><small>THIS MONTH</small><div><span id="billingCallUsage">0 / 60 call min</span><span id="billingAiUsage">0 / 1,000 AI requests</span><span id="billingSmsUsage">0 / 50 messages</span></div></div>
+        <button id="billingAction" class="primary">Add payment method</button>
+      </article>
       <div class="setup-grid">
         <article class="card setup-step"><b>01</b><h3>Create each user</h3><p>Run <code>npm run users -- add</code> with their workspace, approved callers, PIN, model, and notification channel.</p></article>
         <article class="card setup-step"><b>02</b><h3>Expose one endpoint</h3><p>Start a secure HTTPS tunnel to port 8787 and set <code>PUBLIC_BASE_URL</code> to its public URL.</p></article>
@@ -191,14 +197,15 @@
       <div class="onboarding-main">
         <button id="closeOnboarding" type="button" class="onboarding-close" aria-label="Close">×</button>
         <section class="onboarding-panel active" data-panel="0">
-          <p class="eyebrow">ONE-MINUTE ACTIVATION</p><h2>Three details. Everything else is automatic.</h2><p class="onboarding-lead">Your access code securely enrolls this Mac and claims a dedicated Twilio number. The service address and shared provider keys never need to be entered here.</p>
+          <p class="eyebrow">FREE LAUNCH ACCESS</p><h2>Free through August 15. Then $4.99/month.</h2><p class="onboarding-lead">No card is required today. Your access code securely enrolls this Mac and claims a dedicated Twilio number; service address and provider keys are automatic.</p>
+          <div class="launch-plan"><b>CallPilot Personal</b><span><strong>$0</strong> through Aug 15, 2026</span><span><strong>$4.99/month</strong> starting Aug 16 · cancel anytime</span></div>
           <div class="automatic-setup"><span>✓ Secure gateway</span><span>✓ Dedicated number</span><span>✓ Home-folder access</span><span>✓ Starts at login</span></div>
           <div class="wizard-grid activation-grid">
             <label class="wide"><span>Your access code</span><input id="setupAccessCode" type="password" autocomplete="off" maxlength="300" placeholder="Enter the code from the CallPilot owner" /><small>Used once to enroll this installation. It is never saved on the Mac.</small></label>
             <label><span>Phone allowed to call</span><input id="setupAllowedCaller" type="tel" inputmode="tel" autocomplete="tel" placeholder="(312) 555-0101" /><small>US numbers may be entered normally. International numbers need their + country code.</small></label>
             <label><span>Voice PIN</span><input id="setupVoicePin" type="password" inputmode="numeric" autocomplete="new-password" pattern="[0-9]{4,12}" maxlength="12" placeholder="4–12 digits" /><small>You will say this PIN at the start of each call.</small></label>
           </div>
-          <label class="legal-check activation-consent"><input id="setupActivationConsent" type="checkbox" /><span>I authorize this installation to reuse or purchase one Twilio number, and I understand voice transcription can make mistakes and local call-recording laws apply.</span></label>
+          <label class="legal-check activation-consent"><input id="setupActivationConsent" type="checkbox" /><span>I accept the free launch terms, authorize one dedicated Twilio number, and understand voice transcription can make mistakes and local call-recording laws apply. I will not be charged automatically unless I separately add a payment method.</span></label>
           <div id="onboardingProgress" class="quick-progress" hidden><i></i><span>Securely enrolling this Mac…</span></div>
         </section>
         <section class="onboarding-panel" data-panel="1">

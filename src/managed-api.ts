@@ -6,6 +6,19 @@ function managedCredential(config: AppConfig) {
   return { url, authorization: `Bearer ${deviceId}.${deviceToken}` };
 }
 
+export async function managedRequest<T extends Record<string, unknown>>(config: AppConfig, pathname: string, options: { method?: string; body?: Record<string, unknown> } = {}) {
+  const managed = managedCredential(config);
+  const response = await fetch(`${managed.url}${pathname}`, {
+    method: options.method ?? "GET",
+    headers: { authorization: managed.authorization, "content-type": "application/json" },
+    ...(options.body ? { body: JSON.stringify(options.body) } : {}),
+    signal: AbortSignal.timeout(30_000)
+  });
+  const result = await response.json().catch(() => ({})) as T & { error?: string };
+  if (!response.ok) throw Object.assign(new Error(result.error || `Managed service request failed (${response.status}).`), { statusCode: response.status, data: result });
+  return result;
+}
+
 export async function sendManagedSms(config: AppConfig, input: { to: string; body: string; mediaUrl?: string }) {
   const managed = managedCredential(config);
   const response = await fetch(`${managed.url}/v1/twilio/messages`, {

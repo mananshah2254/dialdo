@@ -11,6 +11,7 @@ https://voice.gitpixelpush.com
   ├─ validates Twilio signatures
   ├─ maps dialed number → device ID
   ├─ holds Twilio and OpenAI secrets
+  ├─ enforces subscriptions and monthly usage allowances
   ├─ limits calls, AI requests, SMS, and artifacts
   └─ relays Twilio media frames by call ID
           │ outbound WSS /v1/device-relay
@@ -31,12 +32,24 @@ Do not run the same Cloudflare hostname as independent tunnels to several Macs. 
 3. Deploy `Dockerfile.control-plane` on one always-online Linux container with a persistent volume mounted at `/data`. The compose file binds the service to loopback for use behind a reverse proxy. TLS must terminate at the exact `CONTROL_PLANE_PUBLIC_URL`.
 4. Point `voice.gitpixelpush.com` at this central service and verify `GET /health`. Remove or disable the old hostname route to port 8787 on the original Mac.
 5. Keep one gateway instance while it uses SQLite and in-memory WebSocket presence. Back up `/data/control-plane.sqlite` with SQLite-aware tooling. Multiple replicas require shared routing/presence infrastructure and are intentionally not enabled by this build.
-6. Configure provider spend alerts, a 15-minute maximum call duration, an AI request limit, and Twilio geographic permissions before distributing invitations.
+6. In Stripe, create one recurring USD price for **$4.99/month**, enable the hosted Customer Portal, and add a webhook endpoint at `https://voice.gitpixelpush.com/v1/stripe/webhook` for `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, and `customer.subscription.deleted`. Store the resulting secret values as `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, and `STRIPE_WEBHOOK_SECRET`.
+7. Configure provider spend alerts, a 15-minute maximum call duration, an AI request limit, and Twilio geographic permissions before distributing invitations.
+
+## Launch offer and subscription behavior
+
+- CallPilot Personal is free through **August 15, 2026** in America/Chicago. The server cutoff is `2026-08-16T05:00:00.000Z`; server time, not the Mac clock, controls access.
+- No card is required during launch. A customer may optionally add a card early through Stripe Checkout; Stripe creates a subscription trial ending at the cutoff and does not charge before then.
+- Beginning August 16, a valid `active` or `trialing` Stripe subscription is required. `past_due` subscriptions receive a three-day grace period by default. Calls, number claims, AI proxying, artifacts, and SMS then fail closed, while the device relay and billing screen remain available for recovery.
+- The $4.99 plan defaults to 60 call minutes, 1,000 AI requests, and 50 SMS/MMS notifications per calendar month. These are cost-protection allowances, not unlimited usage. Change the `BILLING_MAX_*` variables only after reviewing real margins.
+- Checkout and the Customer Portal are Stripe-hosted; CallPilot never receives or stores full card details. Webhook signatures are verified and event IDs are recorded to prevent duplicate processing.
+- Cancellation remains active through the paid period reported by Stripe. This build does not automatically release the dedicated Twilio number on cancellation; establish a clearly disclosed retention/release policy before public launch.
 
 The central API exposes only these product-specific operations:
 
 - `POST /v1/enroll`: enroll a random per-installation device credential using the owner-issued invitation code.
 - `POST /v1/claim-number`: idempotently reuse a safe unassigned owned number or purchase one number, then bind it to the device.
+- `GET /v1/billing`, `POST /v1/billing/checkout`, and `POST /v1/billing/portal`: return the server entitlement or open Stripe-hosted billing.
+- `POST /v1/stripe/webhook`: accept only verified Stripe lifecycle events.
 - `WSS /v1/device-relay`: carry multiplexed Twilio media frames to and from the paired Mac.
 - `/v1/openai/*`: authenticate and proxy only Responses, transcription, and speech requests.
 - `POST /v1/twilio/messages`: send rate-limited SMS/MMS only from that device's assigned number.
@@ -53,7 +66,7 @@ The central API exposes only these product-specific operations:
 
 ## Production boundaries
 
-- The current enrollment code is an owner-issued beta invitation. Rotate it if it leaks. A public self-service launch should replace it with accounts, email verification, single-use invitations, abuse detection, per-user budgets, billing, and an operator console.
+- The current enrollment code is an owner-issued invitation. Rotate it if it leaks. Before public self-service, replace the shared code with accounts, email verification, single-use invitations, abuse detection, and an operator console; billing and per-device budgets are already enforced centrally.
 - The gateway is a single stateful instance. A restart disconnects active calls; the Mac reconnects automatically with exponential backoff.
 - Phone numbers can require addresses, regulatory bundles, identity verification, or emergency-calling configuration depending on country and number type. Failed purchases are returned clearly.
 - The Mac still performs privileged actions. An offline, sleeping, powered-off, logged-out, or FileVault-locked Mac cannot be controlled by the gateway.

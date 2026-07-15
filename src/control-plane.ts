@@ -7,6 +7,7 @@ import twilio from "twilio";
 import { WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
 import { ControlPlaneStore } from "./control-plane-store.js";
+import { billingEntitlement, billingStatus, createCheckoutSession, createPortalSession, unixDate, verifyStripeWebhook, type BillingConfig } from "./billing.js";
 import { logger } from "./logger.js";
 
 const environmentSchema = z.object({
@@ -16,6 +17,17 @@ const environmentSchema = z.object({
   CONTROL_PLANE_ENROLLMENT_CODE: z.string().min(12),
   CONTROL_PLANE_AI_RPM: z.coerce.number().int().min(1).max(600).default(60),
   CONTROL_PLANE_MAX_CALL_SECONDS: z.coerce.number().int().min(60).max(7200).default(900),
+  BILLING_ENABLED: z.enum(["true", "false"]).default("true"),
+  BILLING_FREE_UNTIL: z.coerce.date().default(new Date("2026-08-16T05:00:00.000Z")),
+  BILLING_MONTHLY_PRICE_CENTS: z.coerce.number().int().min(50).default(499),
+  BILLING_CURRENCY: z.string().length(3).default("usd"),
+  BILLING_GRACE_DAYS: z.coerce.number().int().min(0).max(30).default(3),
+  BILLING_MAX_AI_REQUESTS: z.coerce.number().int().min(1).default(1000),
+  BILLING_MAX_SMS_MESSAGES: z.coerce.number().int().min(1).default(50),
+  BILLING_MAX_CALL_MINUTES: z.coerce.number().int().min(1).default(60),
+  STRIPE_SECRET_KEY: z.string().startsWith("sk_").optional(),
+  STRIPE_PRICE_ID: z.string().startsWith("price_").optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().startsWith("whsec_").optional(),
   TWILIO_ACCOUNT_SID: z.string().startsWith("AC"),
   TWILIO_AUTH_TOKEN: z.string().min(16),
   TWILIO_WEBHOOK_AUTH_TOKEN: z.string().min(16).optional(),
@@ -23,7 +35,7 @@ const environmentSchema = z.object({
 });
 
 export type ControlPlaneOptions = z.infer<typeof environmentSchema>;
-type CallConnection = { ws: WebSocket; deviceId: string; timer: NodeJS.Timeout };
+type CallConnection = { ws: WebSocket; deviceId: string; timer: NodeJS.Timeout; startedAt: number };
 
 function safeEqual(left: string, right: string) {
   const a = Buffer.from(left); const b = Buffer.from(right);
@@ -39,6 +51,14 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
   const options = environmentSchema.parse(rawOptions);
   const publicUrl = options.CONTROL_PLANE_PUBLIC_URL.replace(/\/$/, "");
   const store = new ControlPlaneStore(path.resolve(options.CONTROL_PLANE_DATA_DIR)); await store.load();
+  const billing: BillingConfig = {
+    enabled: options.BILLING_ENABLED === "true", freeUntil: options.BILLING_FREE_UNTIL,
+    monthlyPriceCents: options.BILLING_MONTHLY_PRICE_CENTS, currency: options.BILLING_CURRENCY,
+    graceDays: options.BILLING_GRACE_DAYS, maxAiRequests: options.BILLING_MAX_AI_REQUESTS,
+    maxSmsMessages: options.BILLING_MAX_SMS_MESSAGES, maxCallMinutes: options.BILLING_MAX_CALL_MINUTES,
+    stripeSecretKey: options.STRIPE_SECRET_KEY, stripePriceId: options.STRIPE_PRICE_ID,
+    stripeWebhookSecret: options.STRIPE_WEBHOOK_SECRET, publicUrl
+  };
   const client = twilio(options.TWILIO_ACCOUNT_SID, options.TWILIO_AUTH_TOKEN);
   const app = express(); const server = createServer(app);
   const devices = new Map<string, WebSocket>(); const calls = new Map<string, CallConnection>();
@@ -53,7 +73,52 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
   };
   const artifactFolder = path.join(path.resolve(options.CONTROL_PLANE_DATA_DIR), "artifacts");
 
-  app.get("/health", (_req, res) => res.json({ ok: true }));
+  const entitlementFor = (deviceId: string) => billingEntitlement(store.getBillingAccount(deviceId), billing);
+  const billingPayload = (deviceId: string) => billingStatus(store.getBillingAccount(deviceId), store.getMonthlyUsage(deviceId), billing);
+  const requireEntitlement = (deviceId: string, res: express.Response) => {
+    const entitlement = entitlementFor(deviceId);
+    if (entitlement.allowed) return true;
+    res.status(402).json({ error: entitlement.message, billing: billingPayload(deviceId) });
+    return false;
+  };
+
+  app.get("/health", (_req, res) => res.json({ ok: true, billingConfigured: Boolean(billing.stripeSecretKey && billing.stripePriceId && billing.stripeWebhookSecret) }));
+
+  app.post("/v1/stripe/webhook", express.raw({ type: "application/json", limit: "1mb" }), (req, res) => {
+    if (!Buffer.isBuffer(req.body) || !verifyStripeWebhook(req.body, req.header("stripe-signature"), billing.stripeWebhookSecret)) return res.status(400).send("Invalid webhook signature");
+    try {
+      const event = JSON.parse(req.body.toString("utf8")) as { id?: string; type?: string; data?: { object?: Record<string, unknown> } };
+      if (!event.id || !event.type || !event.data?.object) return res.status(400).send("Invalid webhook event");
+      if (store.hasBillingEvent(event.id)) return res.json({ received: true, duplicate: true });
+      const object = event.data.object;
+      if (event.type === "checkout.session.completed") {
+        const deviceId = String(object.client_reference_id ?? (object.metadata as Record<string, unknown> | undefined)?.deviceId ?? "");
+        if (store.getDevice(deviceId)) store.upsertBillingAccount({
+          deviceId, customerId: typeof object.customer === "string" ? object.customer : undefined,
+          subscriptionId: typeof object.subscription === "string" ? object.subscription : undefined,
+          email: String((object.customer_details as Record<string, unknown> | undefined)?.email ?? "") || undefined,
+          status: "pending", cancelAtPeriodEnd: false
+        });
+      } else if (event.type.startsWith("customer.subscription.")) {
+        const customerId = typeof object.customer === "string" ? object.customer : undefined;
+        const subscriptionId = typeof object.id === "string" ? object.id : undefined;
+        const metadataDevice = String((object.metadata as Record<string, unknown> | undefined)?.deviceId ?? "");
+        const deviceId = (metadataDevice && store.getDevice(metadataDevice) ? metadataDevice : store.findBillingAccount({ customerId, subscriptionId })?.deviceId) ?? "";
+        if (deviceId) store.upsertBillingAccount({
+          deviceId, customerId, subscriptionId, status: event.type.endsWith(".deleted") ? "canceled" : String(object.status ?? "inactive"),
+          currentPeriodEnd: unixDate(object.current_period_end), cancelAtPeriodEnd: Boolean(object.cancel_at_period_end)
+        });
+      }
+      store.recordBillingEvent(event.id, event.type);
+      return res.json({ received: true });
+    } catch (error) {
+      logger.error({ err: error }, "Stripe webhook processing failed");
+      return res.status(400).send("Invalid webhook payload");
+    }
+  });
+
+  app.get("/billing/success", (_req, res) => res.type("html").send("<!doctype html><meta charset=utf-8><title>CallPilot activated</title><style>body{font:18px system-ui;background:#07100d;color:#eafff4;display:grid;place-items:center;min-height:100vh}main{max-width:560px;padding:40px;text-align:center}h1{color:#baff31}</style><main><h1>CallPilot is activated</h1><p>Your subscription is ready. Return to the CallPilot app and continue setup.</p></main>"));
+  app.get("/billing/cancel", (_req, res) => res.type("html").send("<!doctype html><meta charset=utf-8><title>Checkout canceled</title><style>body{font:18px system-ui;background:#07100d;color:#eafff4;display:grid;place-items:center;min-height:100vh}main{max-width:560px;padding:40px;text-align:center}</style><main><h1>Checkout canceled</h1><p>No payment was made. Return to CallPilot whenever you are ready.</p></main>"));
 
   app.get("/public-artifacts/:name", async (req, res) => {
     if (!/^[a-f0-9]{64}\.(?:png|jpg|jpeg)$/.test(req.params.name)) return res.status(404).send("Not found");
@@ -65,6 +130,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
 
   app.post("/v1/artifacts", express.raw({ type: ["image/png", "image/jpeg"], limit: "10mb" }), async (req, res) => {
     const deviceId = store.authenticate(bearer(req.header("authorization"))); if (!deviceId) return res.status(401).json({ error: "Invalid device credential." });
+    if (!requireEntitlement(deviceId, res)) return;
     if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: "An image is required." });
     await mkdir(artifactFolder, { recursive: true, mode: 0o700 });
     const now = Date.now();
@@ -80,10 +146,14 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
   app.post(["/v1/openai/responses", "/v1/openai/audio/transcriptions", "/v1/openai/audio/speech"], express.raw({ type: () => true, limit: "50mb" }), async (req, res) => {
     const deviceId = store.authenticate(bearer(req.header("authorization")));
     if (!deviceId) return res.status(401).json({ error: "Invalid device credential." });
+    if (!requireEntitlement(deviceId, res)) return;
+    const usage = store.getMonthlyUsage(deviceId);
+    if (usage.aiRequests >= billing.maxAiRequests) return res.status(429).json({ error: "Monthly AI request allowance reached.", billing: billingPayload(deviceId) });
     const target = req.path.replace(/^\/v1\/openai\//, "");
     const now = Date.now(); const recent = (requestTimes.get(deviceId) ?? []).filter((time) => now - time < 60_000);
     if (recent.length >= options.CONTROL_PLANE_AI_RPM) return res.status(429).json({ error: "Device AI request limit reached. Try again shortly." });
     recent.push(now); requestTimes.set(deviceId, recent);
+    store.incrementMonthlyUsage(deviceId, "ai_requests");
     try {
       let requestBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body ?? "");
       if (target === "responses") {
@@ -142,18 +212,43 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
 
   app.get("/v1/device", requireDevice, (req, res) => {
     const deviceId = (req as express.Request & { deviceId: string }).deviceId;
-    res.json({ device: store.getDevice(deviceId), number: store.getNumberForDevice(deviceId)?.phoneNumber, online: devices.get(deviceId)?.readyState === WebSocket.OPEN });
+    res.json({ device: store.getDevice(deviceId), number: store.getNumberForDevice(deviceId)?.phoneNumber, online: devices.get(deviceId)?.readyState === WebSocket.OPEN, billing: billingPayload(deviceId) });
+  });
+
+  app.get("/v1/billing", requireDevice, (req, res) => {
+    const deviceId = (req as express.Request & { deviceId: string }).deviceId;
+    return res.json(billingPayload(deviceId));
+  });
+
+  app.post("/v1/billing/checkout", requireDevice, async (req, res, next) => {
+    const deviceId = (req as express.Request & { deviceId: string }).deviceId;
+    try {
+      const input = z.object({ email: z.string().email().optional() }).parse(req.body ?? {});
+      const entitlement = entitlementFor(deviceId);
+      const account = store.getBillingAccount(deviceId);
+      if (entitlement.state === "active" || entitlement.state === "trialing" || account?.subscriptionId) return res.status(409).json({ error: "A subscription already exists. Use Manage billing instead." });
+      return res.json(await createCheckoutSession(billing, { deviceId, account, email: input.email }));
+    } catch (error) { next(error); }
+  });
+
+  app.post("/v1/billing/portal", requireDevice, async (req, res, next) => {
+    const deviceId = (req as express.Request & { deviceId: string }).deviceId;
+    try { return res.json(await createPortalSession(billing, store.getBillingAccount(deviceId))); }
+    catch (error) { next(error); }
   });
 
   app.post("/v1/twilio/messages", requireDevice, async (req, res, next) => {
     const deviceId = (req as express.Request & { deviceId: string }).deviceId;
     try {
+      if (!requireEntitlement(deviceId, res)) return;
+      if (store.getMonthlyUsage(deviceId).smsMessages >= billing.maxSmsMessages) return res.status(429).json({ error: "Monthly SMS allowance reached.", billing: billingPayload(deviceId) });
       const input = z.object({ to: z.string().regex(/^\+[1-9]\d{7,14}$/), body: z.string().trim().min(1).max(1500), mediaUrl: z.string().url().optional() }).parse(req.body);
       const number = store.getNumberForDevice(deviceId); if (!number) return res.status(409).json({ error: "This device has no assigned number." });
       if (input.mediaUrl && !input.mediaUrl.startsWith(`${publicUrl}/public-artifacts/`)) return res.status(400).json({ error: "Only managed CallPilot artifacts may be attached." });
       const now = Date.now(); const recent = (messageTimes.get(deviceId) ?? []).filter((time) => now - time < 60_000);
       if (recent.length >= 10) return res.status(429).json({ error: "Device message limit reached. Try again shortly." });
       recent.push(now); messageTimes.set(deviceId, recent);
+      store.incrementMonthlyUsage(deviceId, "sms_messages");
       const created = await client.messages.create({ from: number.phoneNumber, to: input.to, body: input.body, ...(input.mediaUrl ? { mediaUrl: [input.mediaUrl] } : {}) });
       return res.status(201).json({ sid: created.sid, status: created.status });
     } catch (error) { next(error); }
@@ -162,6 +257,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
   app.post("/v1/claim-number", requireDevice, async (req, res, next) => {
     const deviceId = (req as express.Request & { deviceId: string }).deviceId;
     try {
+      if (!requireEntitlement(deviceId, res)) return;
       return await serializeClaim(async () => {
         const input = z.object({ areaCode: z.coerce.number().int().min(200).max(999), acceptCharges: z.literal(true) }).parse(req.body);
         const existing = store.getNumberForDevice(deviceId);
@@ -202,6 +298,9 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     if (!valid) return res.status(403).send("Invalid signature");
     const caller = String(req.body.From ?? "unknown"); const phone = String(req.body.To ?? ""); const route = store.getNumberByPhone(phone);
     if (!route) return res.type("text/xml").send("<Response><Say>This number is not assigned.</Say><Hangup/></Response>");
+    if (!entitlementFor(route.deviceId).allowed) return res.type("text/xml").send("<Response><Say>Your CallPilot subscription needs attention. Open the app to reactivate service.</Say><Hangup/></Response>");
+    const usage = store.getMonthlyUsage(route.deviceId);
+    if (usage.callSeconds >= billing.maxCallMinutes * 60) return res.type("text/xml").send("<Response><Say>Your monthly calling allowance has been reached. Open the app for details.</Say><Hangup/></Response>");
     if (devices.get(route.deviceId)?.readyState !== WebSocket.OPEN) return res.type("text/xml").send("<Response><Say>Your CallPilot Mac is offline. Please try again when it is awake and connected.</Say><Hangup/></Response>");
     const stream = `${wsBase(publicUrl)}/media-stream/${route.routeToken}`;
     return res.type("text/xml").send(`<?xml version="1.0" encoding="UTF-8"?><Response><Say>Automated assistant. Say your PIN.</Say><Connect><Stream url="${xmlEscape(stream)}"><Parameter name="caller" value="${xmlEscape(caller)}"/><Parameter name="calledNumber" value="${xmlEscape(phone)}"/></Stream></Connect><Hangup/></Response>`);
@@ -222,7 +321,9 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     }
     const match = url.pathname.match(/^\/media-stream\/([a-f0-9]{64})$/);
     if (!match) return socket.destroy();
-    const route = store.getNumberByRoute(match[1]!); if (!route || devices.get(route.deviceId)?.readyState !== WebSocket.OPEN) return socket.destroy();
+    const route = store.getNumberByRoute(match[1]!); if (!route || !entitlementFor(route.deviceId).allowed || devices.get(route.deviceId)?.readyState !== WebSocket.OPEN) return socket.destroy();
+    if (store.getMonthlyUsage(route.deviceId).callSeconds >= billing.maxCallMinutes * 60) return socket.destroy();
+    if ([...calls.values()].some((call) => call.deviceId === route.deviceId)) return socket.destroy();
     const signature = String(request.headers["x-twilio-signature"] ?? "");
     const valid = twilio.validateRequest(options.TWILIO_WEBHOOK_AUTH_TOKEN ?? options.TWILIO_AUTH_TOKEN, signature, `${wsBase(publicUrl)}${url.pathname}`, {});
     if (!valid) return socket.destroy();
@@ -255,10 +356,17 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
   mediaWss.on("connection", (ws: WebSocket, _request: unknown, deviceId: string) => {
     const device = devices.get(deviceId); if (!device || device.readyState !== WebSocket.OPEN) return ws.close(1013, "Device offline");
     const callId = randomBytes(16).toString("hex");
-    const timer = setTimeout(() => ws.close(1000, "Maximum call duration reached"), options.CONTROL_PLANE_MAX_CALL_SECONDS * 1000);
-    calls.set(callId, { ws, deviceId, timer }); device.send(JSON.stringify({ type: "call_open", callId }));
+    const remainingSeconds = Math.max(1, billing.maxCallMinutes * 60 - store.getMonthlyUsage(deviceId).callSeconds);
+    const allowedSeconds = Math.min(options.CONTROL_PLANE_MAX_CALL_SECONDS, remainingSeconds);
+    const startedAt = Date.now();
+    const timer = setTimeout(() => ws.close(1000, "Maximum call duration reached"), allowedSeconds * 1000);
+    calls.set(callId, { ws, deviceId, timer, startedAt }); device.send(JSON.stringify({ type: "call_open", callId }));
     ws.on("message", (raw: import("ws").RawData) => { if (device.readyState === WebSocket.OPEN) device.send(JSON.stringify({ type: "call_frame", callId, frame: raw.toString() })); });
-    ws.on("close", () => { clearTimeout(timer); calls.delete(callId); if (device.readyState === WebSocket.OPEN) device.send(JSON.stringify({ type: "call_close", callId })); });
+    ws.on("close", () => {
+      clearTimeout(timer); calls.delete(callId);
+      store.incrementMonthlyUsage(deviceId, "call_seconds", Math.max(1, Math.ceil((Date.now() - startedAt) / 1000)));
+      if (device.readyState === WebSocket.OPEN) device.send(JSON.stringify({ type: "call_close", callId }));
+    });
   });
 
   return { app, server, store, devices, calls, options };

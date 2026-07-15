@@ -1,4 +1,4 @@
-let state = { tasks: [], tools: [], users: [], usage: { totals: {}, byUser: [], projection: {} }, setup: {}, permissions: {}, desktop: { isDesktopApp: false } };
+let state = { tasks: [], tools: [], users: [], usage: { totals: {}, byUser: [], projection: {} }, setup: {}, permissions: {}, billing: null, desktop: { isDesktopApp: false } };
 let demoTaskId = null;
 let numberUserId = null;
 let pendingNumber = null;
@@ -25,7 +25,11 @@ function notify(message, error = false) { const toast = $("#toast"); toast.textC
 async function api(url, options = {}) {
   const response = await fetch(url, { ...options, headers: { "content-type": "application/json", ...(options.headers || {}) } });
   const value = await response.json();
-  if (!response.ok) throw new Error(value.error || `Request failed (${response.status})`);
+  if (!response.ok) {
+    const error = new Error(value.error || `Request failed (${response.status})`);
+    error.status = response.status; error.data = value;
+    throw error;
+  }
   return value;
 }
 
@@ -106,23 +110,49 @@ function render() {
   $("#permissionGrid").innerHTML = permissions.map(([name, ok, detail]) => `<div class="permission-item ${ok ? "ok" : ""}"><i></i><div><b>${escapeHtml(name)}</b><small>${ok ? "Ready" : ok === null ? "Approve in Settings" : "Permission needed"} · ${escapeHtml(detail)}</small></div></div>`).join("");
   $("#nodeExecutable").textContent = state.permissions?.nodeExecutable ? `Grant access to: ${state.permissions.nodeExecutable}` : "Checking the local service executable…";
   $("#desktopSetupCard").hidden = !state.desktop?.isDesktopApp;
+  renderBilling();
   if ($("#onboardingDialog")?.open && onboardingStep === 1) renderOnboardingPermissionState();
   if (state.desktop?.isDesktopApp && !state.desktop?.onboardingComplete && !onboardingPrompted) {
     onboardingPrompted = true; setTimeout(() => openOnboarding(), 250);
   }
 }
 
+function renderBilling() {
+  const card = $("#billingCard"); if (!card) return;
+  const billing = state.billing;
+  card.hidden = !(state.desktop?.isDesktopApp && state.managed && billing);
+  if (!billing) return;
+  const labels = { launch_free: "FREE LAUNCH", trialing: "TRIAL ACTIVE", active: "ACTIVE", grace: "PAYMENT DUE", inactive: "ACTION REQUIRED", disabled: "BILLING DISABLED" };
+  $("#billingBadge").textContent = labels[billing.state] || "CALLPILOT PERSONAL";
+  $("#billingTitle").textContent = billing.state === "launch_free" ? "Free through August 15" : billing.state === "active" ? "CallPilot Personal is active" : billing.state === "trialing" ? "Your free period is active" : billing.state === "grace" ? "Update your payment method" : billing.state === "inactive" ? "Reactivate CallPilot" : "CallPilot Personal";
+  $("#billingMessage").textContent = billing.message || "Then $4.99/month for your personal number and Mac agent. Cancel anytime.";
+  const limits = billing.limits || {}; const usage = billing.usage || {};
+  $("#billingCallUsage").textContent = `${Math.ceil(Number(usage.callSeconds || 0) / 60)} / ${limits.callMinutes || 60} call min`;
+  $("#billingAiUsage").textContent = `${Number(usage.aiRequests || 0).toLocaleString()} / ${Number(limits.aiRequests || 1000).toLocaleString()} AI requests`;
+  $("#billingSmsUsage").textContent = `${Number(usage.smsMessages || 0)} / ${limits.smsMessages || 50} messages`;
+  $("#billingAction").textContent = billing.hasSubscription || ["active", "trialing", "grace"].includes(billing.state) ? "Manage billing" : billing.state === "launch_free" ? "Add payment method" : "Subscribe for $4.99";
+}
+
 async function refresh() {
   try {
-    const [nextState, permissions] = await Promise.all([
+    const [nextState, permissions, billing] = await Promise.all([
       api("/api/state"),
-      api("/api/permissions").catch(() => ({}))
+      api("/api/permissions").catch(() => ({})),
+      api("/api/billing").catch(() => null)
     ]);
-    state = { ...nextState, permissions };
+    state = { ...nextState, permissions, billing };
     render();
   }
   catch { $("#connectionText").textContent = "Agent disconnected"; $(".status .dot").style.background = "#ff7185"; }
 }
+
+$("#billingAction")?.addEventListener("click", async () => {
+  try {
+    const managing = state.billing?.hasSubscription || ["active", "trialing", "grace"].includes(state.billing?.state);
+    const result = await api(managing ? "/api/billing/portal" : "/api/billing/checkout", { method: "POST", body: "{}" });
+    window.open(result.url, "_blank", "noopener");
+  } catch (error) { notify(error.message, true); }
+});
 
 document.querySelectorAll(".nav").forEach((button) => button.addEventListener("click", () => showView(button.dataset.view)));
 document.querySelectorAll("[data-view-target]").forEach((button) => button.addEventListener("click", () => showView(button.dataset.viewTarget)));
@@ -469,6 +499,15 @@ $("#openOnboarding").addEventListener("click", openOnboarding);
 $("#closeOnboarding").addEventListener("click", () => $("#onboardingDialog").close());
 $("#onboardingNext").addEventListener("click", async () => {
   try { if (onboardingStep === 0) await activateManagedMac(); else await finishManagedSetup(); }
-  catch (error) { $("#onboardingError").textContent = error.message; $("#onboardingNext").disabled = false; $("#onboardingNext").textContent = onboardingStep === 0 ? "Activate & claim number" : "Finish & restart"; }
+  catch (error) {
+    if (error.status === 402) {
+      try {
+        const checkout = await api("/api/billing/checkout", { method: "POST", body: "{}" });
+        window.open(checkout.url, "_blank", "noopener");
+        $("#onboardingError").textContent = "Complete the secure checkout, then click Activate again. Your enrollment is saved and no second number will be purchased.";
+      } catch (checkoutError) { $("#onboardingError").textContent = checkoutError.message; }
+    } else $("#onboardingError").textContent = error.message;
+    $("#onboardingNext").disabled = false; $("#onboardingNext").textContent = onboardingStep === 0 ? "Activate & claim number" : "Finish & restart";
+  }
 });
 $("#copySetupNumber").addEventListener("click", async () => { const number = $("#setupPersonalNumber").textContent; if (number && number !== "Number pending") { await navigator.clipboard.writeText(number); notify("Personal number copied"); } });

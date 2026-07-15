@@ -2,6 +2,20 @@
 
 Research date: July 14, 2026. USD, US local numbers, excluding taxes, regulatory fees, carrier surcharges, and human maintenance.
 
+## Customer price and margin guardrails
+
+CallPilot Personal is **free through August 15, 2026**, then **$4.99/month per Mac and dedicated number**. No card is required during the launch period; customers can optionally add one early, with billing beginning after the free cutoff. The included fair-use limits are 60 call minutes, 1,000 managed AI requests, and 50 SMS/MMS notifications per calendar month.
+
+At Stripe's standard US online-card rate of 2.9% + $0.30, a successful $4.99 domestic-card charge has an estimated $0.44 processing fee and leaves about $4.55 before refunds, taxes, disputes, carrier, AI, speech, hosting, and support. Under the low-cost workload below, estimated service cost is roughly $2.05/user/month, leaving about $2.50 gross contribution. Cloud speech can reduce that to roughly $1.55–$2.05, and ConversationRelay would exceed the subscription price at the stated 60-minute workload. Keep the managed Media Streams design and measure actual use before promising unlimited service.
+
+| Paying users | Subscription revenue | Approx. Stripe fees | Low-cost service estimate | Approx. gross contribution* |
+|---:|---:|---:|---:|---:|
+| 1 | $4.99 | $0.44 | $2.05 | $2.50 |
+| 10 | $49.90 | $4.45 | $20.50 | $24.95 |
+| 100 | $499.00 | $44.47 | $205.00 | $249.53 |
+
+\*Before taxes, refunds, disputes, support, maintenance, Railway overages, and unusual high-cost automation.
+
 ## Assumptions per user per month
 
 - One computer owner and one dedicated number
@@ -65,6 +79,8 @@ The earlier SignalWire floor of about $1.20/user is a carrier-cost comparison, n
 
 ## Price sources
 
+- [Stripe standard payments pricing](https://stripe.com/pricing)
+- [Stripe hosted Customer Portal](https://docs.stripe.com/customer-management/integrate-customer-portal)
 - [Twilio US voice and Media Streams pricing](https://www.twilio.com/en-us/voice/pricing/us)
 - [SignalWire voice pricing](https://signalwire.com/pricing/voice)
 - [GPT-5.4 nano pricing](https://developers.openai.com/api/docs/models/gpt-5.4-nano)

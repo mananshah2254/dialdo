@@ -28,6 +28,7 @@ import { TaskStore } from "./store.js";
 import { SpeechService } from "./speech.js";
 import { completionVoiceXml, mediaVoiceXml, validateTwilioRequest, validateTwilioWebSocket, voiceXml } from "./twilio.js";
 import type { UserProfile } from "./types.js";
+import { managedRequest } from "./managed-api.js";
 
 export type DesktopRuntime = {
   state(): Record<string, unknown>;
@@ -172,6 +173,20 @@ export async function createApp(appConfig: AppConfig = config, desktopRuntime?: 
     }, desktop: desktopRuntime?.state() ?? { isDesktopApp: false }
     });
   });
+  app.get("/api/billing", async (_req, res, next) => {
+    try {
+      if (appConfig.phoneMode !== "managed") return res.json({ state: "disabled", allowed: true });
+      return res.json(await managedRequest(appConfig, "/v1/billing"));
+    } catch (error) { next(error); }
+  });
+  app.post("/api/billing/checkout", async (req, res, next) => {
+    try { return res.json(await managedRequest(appConfig, "/v1/billing/checkout", { method: "POST", body: { ...(req.body?.email ? { email: String(req.body.email) } : {}) } })); }
+    catch (error) { next(error); }
+  });
+  app.post("/api/billing/portal", async (_req, res, next) => {
+    try { return res.json(await managedRequest(appConfig, "/v1/billing/portal", { method: "POST", body: {} })); }
+    catch (error) { next(error); }
+  });
   app.get("/api/desktop/settings", (_req, res) => {
     if (!desktopRuntime) return res.status(404).json({ error: "Desktop settings are unavailable in server mode." });
     res.json({ desktop: desktopRuntime.state() });
@@ -297,8 +312,8 @@ export async function createApp(appConfig: AppConfig = config, desktopRuntime?: 
           method: "POST", headers: { authorization: `Bearer ${credential}`, "content-type": "application/json" },
           body: JSON.stringify({ areaCode: input.areaCode, acceptCharges: true }), signal: AbortSignal.timeout(60_000)
         });
-        const claim = await claimResponse.json().catch(() => ({})) as { error?: string; phoneNumber?: string; purchased?: boolean; existing?: boolean };
-        if (!claimResponse.ok || !claim.phoneNumber) return res.status(claimResponse.status).json({ error: claim.error || `Number assignment failed (${claimResponse.status}).` });
+        const claim = await claimResponse.json().catch(() => ({})) as { error?: string; phoneNumber?: string; purchased?: boolean; existing?: boolean; billing?: Record<string, unknown> };
+        if (!claimResponse.ok || !claim.phoneNumber) return res.status(claimResponse.status).json({ error: claim.error || `Number assignment failed (${claimResponse.status}).`, ...(claim.billing ? { billing: claim.billing } : {}) });
         const user: UserProfile = {
           id, name: input.name, phoneNumber: claim.phoneNumber, workspaceRoot,
           allowedCallers: [...new Set(input.allowedCallers)], pinHash: hashPin(input.pin),
