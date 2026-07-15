@@ -7,7 +7,7 @@ import { averageAmplitude, mulawToPcm, pcm16Wav, pcmFromBuffer, pcmToMulaw, resa
 import { logger } from "./logger.js";
 import { hasOpenAI, openAIEndpoint, openAIHeaders } from "./openai.js";
 
-export type TranscriptionHints = { previousText?: string; pinMode?: boolean };
+export type TranscriptionHints = { previousText?: string; pinMode?: boolean; confirmationMode?: boolean };
 export type TranscriptionResult = { text: string; confidence?: number; rejectedReason?: string };
 
 const TRANSCRIPTION_VOCABULARY = "CallPilot, macOS, Chrome, Safari, YouTube, Downloads, Desktop, Documents, PDF, DOCX, XLSX, PowerPoint, Twilio, Google Drive, Gmail, Calendar, Slack, Spotify, Netflix, and filenames such as EAD.pdf";
@@ -18,6 +18,7 @@ function normalizedText(value: string) {
 
 function transcriptionPrompt(hints: TranscriptionHints) {
   if (hints.pinMode) return "A short authentication PIN spoken as individual English digits. Preserve every digit exactly.";
+  if (hints.confirmationMode) return "The caller is answering a confirmation question. Likely answers include confirm, yes, yeah, okay, proceed, go ahead, do it, cancel, no, stop, or a brief repetition of the requested title. Transcribe only what is actually spoken and preserve negation exactly.";
   const previous = String(hints.previousText ?? "").replace(/\s+/g, " ").trim().slice(-300);
   return `${previous ? `Previous caller command: ${previous}. ` : ""}Vocabulary: ${TRANSCRIPTION_VOCABULARY}. Preserve filenames, names, numbers, negation, and natural punctuation.`;
 }
@@ -96,7 +97,7 @@ export class SpeechService {
     const body = await response.json() as { text?: string; logprobs?: Array<{ logprob?: number }> };
     const probabilities = (body.logprobs ?? []).map((item) => Number(item.logprob)).filter(Number.isFinite);
     const confidence = probabilities.length ? Math.exp(probabilities.reduce((sum, value) => sum + value, 0) / probabilities.length) : undefined;
-    const result = cleanTranscription(String(body.text ?? ""), prompt, confidence, hints.previousText);
+    const result = cleanTranscription(String(body.text ?? ""), prompt, confidence, hints.confirmationMode ? "" : hints.previousText);
     logger.debug({
       audioMs: Math.round(mulaw.length / 8), averageAmplitude: Math.round(averageAmplitude(mulaw)),
       confidence: result.confidence, rejectedReason: result.rejectedReason, model: this.config.openai.transcribeModel

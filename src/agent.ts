@@ -130,12 +130,13 @@ export class AgentBrain {
 
   async decide(task: TaskRecord, utterance: string, toolResult?: ToolResult, model?: string, plannerContext?: PlannerContext): Promise<AgentDecision> {
     if (!toolResult) {
-      if (parseEmergencyLockdown(utterance)) return { speech: "Understood.", done: false, toolCall: { name: "emergency_lockdown", arguments: {} } };
-      const netflixPlay = parseNetflixPlayRequest(utterance);
+      const contextualRequest = task.transcript.filter((line) => line.speaker === "caller" && line.text !== "[PIN REDACTED]").slice(-4).map((line) => line.text).join(". ") || utterance;
+      if (parseEmergencyLockdown(contextualRequest)) return { speech: "Understood.", done: false, toolCall: { name: "emergency_lockdown", arguments: {} } };
+      const netflixPlay = parseNetflixPlayRequest(contextualRequest);
       if (netflixPlay) return { speech: "I'll start the latest matching Netflix episode.", done: false, toolCall: { name: "visual_computer_task", arguments: netflixPlay } };
-      const applicationDownload = parseApplicationDownloadRequest(utterance);
+      const applicationDownload = parseApplicationDownloadRequest(contextualRequest);
       if (applicationDownload) return { speech: `I'll download the official ${applicationDownload} installer.`, done: false, toolCall: { name: "download_application_installer", arguments: { application: applicationDownload } } };
-      const youtubePlay = parseYoutubePlayRequest(utterance);
+      const youtubePlay = parseYoutubePlayRequest(contextualRequest);
       if (youtubePlay) return { speech: "I'll play the first matching YouTube result.", done: false, toolCall: { name: "play_youtube", arguments: { query: youtubePlay } } };
       const statusCheck = parseConditionalStatusCheck(utterance);
       if (statusCheck) return { speech: "I'll check conservatively.", done: false, toolCall: { name: "check_task_status", arguments: statusCheck } };
@@ -224,7 +225,7 @@ export function parseApplicationDownloadRequest(text: string) {
 
 export function parseNetflixPlayRequest(text: string) {
   if (!/\bnetflix\b/i.test(text) || !/\b(play|watch|start)\b/i.test(text)) return undefined;
-  const searched = text.match(/\bsearch(?:\s+netflix)?\s+for\s+["“']?(.+?)["”']?(?=\s*(?:,|\band\b|\bthen\b)\s*(?:play|watch|start)\b|$)/i)?.[1]
+  const searched = text.match(/\bsearch(?:\s+netflix)?\s+for\s+["“']?(.+?)["”']?(?=\s*(?:[,;.!?]|\band\b|\bthen\b)\s*(?:and\s+)?(?:play|watch|start)\b|$)/i)?.[1]
     ?? text.match(/\b(?:play|watch|start)\s+(?:the\s+)?(?:latest|newest|most recent)?\s*(?:episode\s+of\s+)?["“']?(.+?)["”']?\s+(?:on|in)\s+netflix\b/i)?.[1];
   const title = searched?.trim().replace(/[.,;]+$/, "").slice(0, 250);
   if (!title) return undefined;

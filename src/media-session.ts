@@ -24,7 +24,8 @@ export class MediaSession {
   private readonly maxChunks = 1500;
   private readonly preRollChunks = 15;
   private readonly speechStartMs = 160;
-  private readonly speechStopSilenceMs = 850;
+  private readonly speechStopSilenceMs = 620;
+  private readonly confirmationStopSilenceMs = 360;
   private readonly interruptStartMs = 240;
 
   constructor(private ws: { readyState: number; send(data: string): void; close?(code?: number, reason?: string): void }, private store: TaskStore, private orchestrator: Orchestrator, private speech: SpeechService) {}
@@ -96,7 +97,9 @@ export class MediaSession {
     if (this.chunks.length < this.maxChunks) this.chunks.push(chunk);
     if (voiced) { this.voicedMs += 20; this.silenceMs = 0; }
     else this.silenceMs += 20;
-    if ((this.voicedMs >= 200 && this.silenceMs >= this.speechStopSilenceMs) || this.chunks.length >= this.maxChunks) await this.flush();
+    const task = this.store.get(this.taskId);
+    const stopSilenceMs = task?.status === "awaiting_confirmation" ? this.confirmationStopSilenceMs : this.speechStopSilenceMs;
+    if ((this.voicedMs >= 200 && this.silenceMs >= stopSilenceMs) || this.chunks.length >= this.maxChunks) await this.flush();
   }
 
   private async flush() {
@@ -109,7 +112,11 @@ export class MediaSession {
       const task = this.store.get(this.taskId);
       if (!task) return;
       const previousText = [...task.transcript].reverse().find((line) => line.speaker === "caller" && line.text !== "[PIN REDACTED]")?.text;
-      const transcript = await this.speech.transcribe(audio, { previousText, pinMode: task.status === "authenticating" });
+      const transcript = await this.speech.transcribe(audio, {
+        previousText: task.status === "awaiting_confirmation" ? undefined : previousText,
+        pinMode: task.status === "authenticating",
+        confirmationMode: task.status === "awaiting_confirmation"
+      });
       if (!transcript) {
         logger.info({ taskId: this.taskId, audioMs: Math.round(audio.length / 8) }, "phone utterance rejected as empty or unreliable");
         await this.play(await this.speech.synthesize("I didn't catch that. Please say it once more."));

@@ -143,7 +143,7 @@ async function perform(decision: VisualDecision, width: number, height: number) 
     await runAppleScript(`tell application "System Events" to key code ${direction === "up" ? 116 : 121}`);
     return `scrolled ${direction === "up" ? "up" : "down"}`;
   }
-  if (decision.action === "wait") { await new Promise((resolve) => setTimeout(resolve, 1200)); return "waited"; }
+  if (decision.action === "wait") { await new Promise((resolve) => setTimeout(resolve, 800)); return "waited"; }
   return "done";
 }
 
@@ -173,7 +173,7 @@ export function registerVisualComputerTool(registry: ToolRegistry, config: AppCo
         try {
           const args = application ? ["-a", application, ...(startUrl ? [startUrl] : [])] : [startUrl];
           await execFileAsync("open", args, { timeout: 15_000 });
-          await new Promise((resolve) => setTimeout(resolve, 1200));
+          await new Promise((resolve) => setTimeout(resolve, 700));
         } catch {
           return { ok: false, summary: `${application || "The starting page"} could not be opened.` };
         }
@@ -187,7 +187,7 @@ export function registerVisualComputerTool(registry: ToolRegistry, config: AppCo
       try {
         for (let step = 0; step < maxSteps; step += 1) {
           await execFileAsync("screencapture", ["-x", shot], { timeout: 15_000 });
-          await execFileAsync("sips", ["-Z", "1440", shot], { timeout: 15_000 });
+          await execFileAsync("sips", ["-Z", "1152", shot], { timeout: 15_000 });
           const chosen = await chooseAction(config, scopedGoal, await readFile(shot), history); const decision = chosen.decision;
           usage.input_tokens += chosen.usage?.input_tokens ?? 0; usage.output_tokens += chosen.usage?.output_tokens ?? 0;
           if (decision.outcome === "blocked" || decision.outcome === "needs_clarification") {
@@ -198,9 +198,9 @@ export function registerVisualComputerTool(registry: ToolRegistry, config: AppCo
               history.push(`${step + 1}. completion was not established — ${decision.reason}`);
               continue;
             }
-            await new Promise((resolve) => setTimeout(resolve, 500));
+            await new Promise((resolve) => setTimeout(resolve, 300));
             await execFileAsync("screencapture", ["-x", shot], { timeout: 15_000 });
-            await execFileAsync("sips", ["-Z", "1440", shot], { timeout: 15_000 });
+            await execFileAsync("sips", ["-Z", "1152", shot], { timeout: 15_000 });
             const verified = await verifyCompletion(config, scopedGoal, await readFile(shot), history);
             usage.input_tokens += verified.usage?.input_tokens ?? 0; usage.output_tokens += verified.usage?.output_tokens ?? 0;
             if (verified.check.status === "complete") {
@@ -228,7 +228,7 @@ export function registerVisualComputerTool(registry: ToolRegistry, config: AppCo
           history.push(`${step + 1}. ${performed} — ${decision.reason}`);
           actionKeys.push(actionKey); if (actionKeys.length > 6) actionKeys.shift();
           repeatedProposals = 0;
-          await new Promise((resolve) => setTimeout(resolve, 500));
+          await new Promise((resolve) => setTimeout(resolve, 300));
         }
         return { ok: false, summary: `Visual task stopped at the ${maxSteps}-step safety limit.`, data: { terminalFailure: true, steps: history, usage, usageModel: config.openai.computerModel } };
       } finally { await rm(shot, { force: true }); }

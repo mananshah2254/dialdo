@@ -25,7 +25,7 @@ export class SecurityPolicy {
   confirmationMatches(utterance: string) {
     if (this.denialMatches(utterance)) return false;
     const normalized = utterance.toLowerCase().replace(/[^a-z0-9 ]/g, " ");
-    return /\b(confirm|yes|yeah|yep|sure|okay|ok|proceed|approve)\b|\b(do it|go ahead)\b/.test(normalized);
+    return /\b(confirm|confirmed|yes|yeah|yep|sure|okay|ok|proceed|approve|approved|continue|correct|right|start)\b|\b(do it|go ahead|that is right|that s right|please do)\b/.test(normalized);
   }
 
   denialMatches(utterance: string) {

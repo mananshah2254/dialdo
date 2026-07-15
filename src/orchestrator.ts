@@ -65,7 +65,7 @@ export function describeAction(name: string, input: Record<string, unknown>) {
 
 function taskConfirmationPrompt(task: TaskRecord, plan: GoalPlan | undefined, name: string, input: Record<string, unknown>) {
   const objective = (plan?.objective || fallbackGoal(task).objective || describeAction(name, input)).trim();
-  return conciseSpeech(`Confirm once and I'll complete this task: ${objective}. Or say cancel.`, 28);
+  return `Confirm: ${conciseSpeech(objective, 10)} Say yes or cancel.`;
 }
 
 function completionSpeech(speech: string) {
@@ -96,6 +96,24 @@ function plannerContext(goal: GoalPlan, history: ExecutionRecord[], failureCount
 
 function recoveryModel(model: string, config: AppConfig, recoveryNeeded: boolean) {
   return recoveryNeeded && /nano/i.test(model) ? config.openai.computerModel : model;
+}
+
+export function initialPlanningModel(utterance: string, model: string, config: AppConfig) {
+  if (!/nano/i.test(model)) return model;
+  const actionVerbs = utterance.match(/\b(open|find|search|read|summarize|create|save|write|send|email|message|schedule|download|upload|play|close|clear|lock|check|run|launch|move|copy|rename)\b/gi) ?? [];
+  const chained = actionVerbs.length >= 2 && /\b(and|then|after|before|if|otherwise|also)\b/i.test(utterance);
+  return chained ? config.openai.computerModel : model;
+}
+
+function confirmsReversibleRestatement(utterance: string, pending: { name: string; arguments: Record<string, unknown>; plan?: GoalPlan }) {
+  const description = `${pending.plan?.objective ?? ""} ${JSON.stringify(pending.arguments)}`.toLowerCase();
+  if (!/\b(netflix|youtube|spotify|play|watch|video|episode|music)\b/.test(description)) return false;
+  if (/\b(delete|erase|clear history|send|email|message|purchase|buy|install|shutdown|shut down|lock|password|payment)\b/.test(description)) return false;
+  const ignored = new Set(["the", "a", "an", "to", "in", "on", "and", "for", "latest", "episode", "video", "play", "watch", "open", "chrome"]);
+  const tokens = utterance.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/).filter((token) => token && !ignored.has(token));
+  if (tokens.length === 0 || tokens.length > 8) return false;
+  const objectiveTokens = new Set(description.replace(/[^a-z0-9]+/g, " ").split(/\s+/).filter((token) => token.length > 2 && !ignored.has(token)));
+  return tokens.filter((token) => objectiveTokens.has(token)).length >= Math.min(2, tokens.length);
 }
 
 function mergeCriterionProgress(goal: GoalPlan, previous: CriterionProgress[], next: CriterionProgress[] = []) {
@@ -188,13 +206,16 @@ export class Orchestrator {
         this.store.audit(task.id, "task_cancelled", { objective: pending.plan?.objective ?? fallbackGoal(task).objective });
         return this.speak(task, "Cancelled. Nothing changed.");
       }
-      if (this.policy.confirmationMatches(utterance)) {
+      const inferredRestatement = confirmsReversibleRestatement(utterance, pending);
+      if (this.policy.confirmationMatches(utterance) || inferredRestatement) {
         this.pending.delete(task.id);
         const objective = pending.plan?.objective ?? fallbackGoal(task).objective;
         this.authorizedTasks.set(task.id, { objective, createdAt: Date.now() });
-        this.store.audit(task.id, "task_authorized", { objective, firstTool: pending.name });
-        if (onProgress) await onProgress("Working on it.");
-        return this.execute(task, pending.name, pending.arguments, user, pending.step, pending.history, pending.plan, pending.failureCount, pending.criterionProgress);
+        this.store.audit(task.id, "task_authorized", { objective, firstTool: pending.name, inferredRestatement });
+        const execution = this.execute(task, pending.name, pending.arguments, user, pending.step, pending.history, pending.plan, pending.failureCount, pending.criterionProgress);
+        if (!onProgress) return execution;
+        const [reply] = await Promise.all([execution, onProgress("On it.").catch(() => undefined)]);
+        return reply;
       }
       if (!this.policy.supersedesPending(utterance)) return this.speak(task, taskConfirmationPrompt(task, pending.plan, pending.name, pending.arguments));
       this.pending.delete(task.id); task.status = "listening";
@@ -216,7 +237,9 @@ export class Orchestrator {
     if (/\b(status|did it work|what happened)\b/i.test(utterance) && task.result) return this.speak(task, task.result.summary);
 
     try {
-      const model = user?.model ?? this.config.openai.model;
+      const preferredModel = user?.model ?? this.config.openai.model;
+      const model = initialPlanningModel(utterance, preferredModel, this.config);
+      if (model !== preferredModel) this.store.audit(task.id, "planner_escalated", { reason: "chained_request", from: preferredModel, to: model });
       const decision = await this.brain.decide(task, utterance, undefined, model);
       task.usage = addUsage(task.usage, decision.usage, model);
       if (decision.goalPlan) {
@@ -358,10 +381,12 @@ export class Orchestrator {
       const repeated = currentHistory.find((action) => actionFingerprint(action) === actionFingerprint(nextAction));
       if (!repeated) break;
       if (repeatReplans >= MAX_REPEAT_REPLANS) {
-        const message = repeated.ok
+        const verifiedComplete = currentCriterionProgress.length === activePlan.successCriteria.length
+          && currentCriterionProgress.every((item) => item.status === "met");
+        const message = verifiedComplete
           ? (decision.speech || repeated.summary || "The requested outcome is complete.")
-          : `I couldn't finish that. ${repeated.summary}`;
-        return this.finish(task, repeated.ok ? "completed" : "failed", message);
+          : `I couldn't verify the requested outcome. ${repeated.summary}`;
+        return this.finish(task, verifiedComplete ? "completed" : "failed", message);
       }
       repeatReplans += 1;
       this.store.audit(task.id, "duplicate_action_replanned", { name: nextAction.name, attempt: repeatReplans, priorOk: repeated.ok });

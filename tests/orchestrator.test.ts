@@ -44,7 +44,7 @@ describe("Orchestrator edge cases", () => {
     const brain = { decide: async () => ({ speech: "", done: false, toolCall: { name: "danger", arguments: {} } }) } as unknown as AgentBrain;
     const orchestrator = new Orchestrator(appConfig, store, tools, new SecurityPolicy(appConfig), brain, notifier);
     const task = await orchestrator.start("CALL", "+13125550101");
-    expect(await orchestrator.handle(task, "do the thing")).toContain("Confirm once");
+    expect(await orchestrator.handle(task, "do the thing")).toContain("Say yes or cancel");
     expect(await orchestrator.handle(task, "yes, but don't do it")).toBe("Cancelled. Nothing changed.");
     expect(executions).toBe(0); store.close();
   });
@@ -110,9 +110,43 @@ describe("Orchestrator edge cases", () => {
     const brain = { decide: async (): Promise<AgentDecision> => sequence[decisions++]! } as unknown as AgentBrain;
     const orchestrator = new Orchestrator(appConfig, store, tools, new SecurityPolicy(appConfig), brain, notifier);
     const task = await orchestrator.start("CALL", "+13125550101");
-    expect(await orchestrator.handle(task, "run both")).toContain("Confirm once");
+    expect(await orchestrator.handle(task, "run both")).toContain("Say yes or cancel");
     expect(await orchestrator.handle(task, "confirm")).toBe("Done. Both finished.");
     expect(executed).toEqual(["danger_one", "danger_two"]); store.close();
+  });
+
+  it("accepts a repeated media title as confirmation when transcription misses the word confirm", async () => {
+    const { appConfig, store, tools, notifier } = await setup(); let executions = 0;
+    tools.register({
+      name: "visual_computer_task", description: "test", risk: "dangerous", inputSchema: { type: "object", properties: {} },
+      execute: async () => { executions += 1; return { ok: true, summary: "Netflix playback started.", data: { taskComplete: true } }; }
+    });
+    const brain = { decide: async () => ({ speech: "starting", done: false, toolCall: { name: "visual_computer_task", arguments: { goal: "Play the latest India’s Got Talent episode on Netflix" } } }) } as unknown as AgentBrain;
+    const orchestrator = new Orchestrator(appConfig, store, tools, new SecurityPolicy(appConfig), brain, notifier);
+    const task = await orchestrator.start("CALL", "+13125550101");
+    expect(await orchestrator.handle(task, "Play India's Got Talent on Netflix")).toContain("Say yes or cancel");
+    expect(await orchestrator.handle(task, "India's Got Talent")).toBe("Done. Netflix playback started.");
+    expect(executions).toBe(1); expect(task.status).toBe("completed"); store.close();
+  });
+
+  it("never reports completion when repeated actions leave criteria unmet", async () => {
+    const { appConfig, store, tools, notifier } = await setup(); let decisions = 0;
+    tools.register({ name: "inspect", description: "test", risk: "read", inputSchema: { type: "object", properties: {} }, execute: async () => ({ ok: true, summary: "Netflix page read." }) });
+    const repeated: AgentDecision = {
+      speech: "Continuing.", done: false,
+      criterionProgress: [{ criterion: "Playback is visibly running", status: "unmet", evidence: "No player is visible." }],
+      toolCall: { name: "inspect", arguments: {} }
+    };
+    const brain = { decide: async (): Promise<AgentDecision> => {
+      decisions += 1;
+      return decisions === 1
+        ? { speech: "Starting.", done: false, goalPlan: { objective: "Play Netflix", successCriteria: ["Playback is visibly running"], assumptions: [] }, toolCall: { name: "inspect", arguments: {} } }
+        : repeated;
+    } } as unknown as AgentBrain;
+    const orchestrator = new Orchestrator(appConfig, store, tools, new SecurityPolicy(appConfig), brain, notifier);
+    const task = await orchestrator.start("CALL", "+13125550101");
+    expect(await orchestrator.handle(task, "play it")).toContain("couldn't verify");
+    expect(task.status).toBe("failed"); expect(decisions).toBe(4); store.close();
   });
 
   it("finishes deterministic terminal actions without a second model call", async () => {
@@ -166,11 +200,11 @@ describe("Orchestrator edge cases", () => {
     const brain = { decide: async (): Promise<AgentDecision> => ({ speech: "starting", done: false, toolCall: { name: "slow", arguments: {} } }) } as unknown as AgentBrain;
     const orchestrator = new Orchestrator(appConfig, store, tools, new SecurityPolicy(appConfig), brain, notifier);
     const firstTask = await orchestrator.start("CALL-1", "+13125550101");
-    expect(await orchestrator.handle(firstTask, "start the first task")).toContain("Confirm once");
+    expect(await orchestrator.handle(firstTask, "start the first task")).toContain("Say yes or cancel");
     const first = orchestrator.handle(firstTask, "confirm");
     await started;
     const secondTask = await orchestrator.start("CALL-2", "+13125550102");
-    expect(await orchestrator.handle(secondTask, "start the second task")).toContain("Confirm once");
+    expect(await orchestrator.handle(secondTask, "start the second task")).toContain("Say yes or cancel");
     expect(await orchestrator.handle(secondTask, "confirm")).toContain("currently controlling this Mac");
     expect(secondTask.status).toBe("failed");
     releaseTool();

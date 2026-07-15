@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { wantsFirstYoutubeResult } from "../src/agent.js";
+import { AgentBrain, wantsFirstYoutubeResult } from "../src/agent.js";
 import { conciseSpeech, parseApplicationDownloadRequest, parseBulkOpenRequest, parseConditionalStatusCheck, parseEmergencyLockdown, parseGoalAdvance, parseGoalDefinition, parseNetflixPlayRequest, parsePdfSummaryRequest, parseWorkflowRequest, parseYoutubePlayRequest } from "../src/agent.js";
-import { actionFingerprint, describeAction } from "../src/orchestrator.js";
+import { actionFingerprint, describeAction, initialPlanningModel } from "../src/orchestrator.js";
+import { config } from "../src/config.js";
 import { responseText } from "../src/openai.js";
 import { ToolRegistry } from "../src/plugins/registry.js";
 import { visualActionFingerprint } from "../src/plugins/visual-computer.js";
+import type { TaskRecord } from "../src/types.js";
 
 describe("planner loop safety", () => {
   it("recognizes requests to play the first YouTube result", () => {
@@ -24,6 +26,27 @@ describe("planner loop safety", () => {
     expect(request?.goal).toContain("first visible non-Kids profile");
     expect(request?.goal).toContain("highest-numbered");
     expect(parseNetflixPlayRequest("Open Netflix")).toBeUndefined();
+    expect(parseNetflixPlayRequest("Open Netflix. Search for India's Got Talent. And play the latest episode.")?.startUrl).toBe("https://www.netflix.com/search?q=India's%20Got%20Talent");
+  });
+  it("combines fragmented caller turns before routing a Netflix task", async () => {
+    const tools = new ToolRegistry();
+    tools.register({ name: "visual_computer_task", description: "test", risk: "dangerous", inputSchema: { type: "object" }, execute: async () => ({ ok: true, summary: "done" }) });
+    const brain = new AgentBrain({ ...config, controlPlane: { url: undefined, deviceId: undefined, deviceToken: undefined }, openai: { ...config.openai, apiKey: undefined } }, tools);
+    const now = new Date().toISOString();
+    const task: TaskRecord = {
+      id: "fragmented", callSid: "call", caller: "+1", createdAt: now, updatedAt: now, status: "listening", title: "test",
+      transcript: [
+        { at: now, speaker: "caller", text: "Open a new Chrome tab and go to Netflix", final: true },
+        { at: now, speaker: "caller", text: "Search for India's Got Talent and play the latest episode", final: true }
+      ]
+    };
+    const decision = await brain.decide(task, "India's Got Talent");
+    expect(decision.toolCall?.name).toBe("visual_computer_task");
+    expect(decision.toolCall?.arguments.startUrl).toBe("https://www.netflix.com/search?q=India's%20Got%20Talent");
+  });
+  it("uses the stronger planner only for chained requests", () => {
+    expect(initialPlanningModel("Open Chrome and then search Netflix and play the newest episode", "gpt-5.4-nano", config)).toBe("gpt-5.4-mini");
+    expect(initialPlanningModel("Open Chrome", "gpt-5.4-nano", config)).toBe("gpt-5.4-nano");
   });
   it("treats reworded YouTube searches as the same action", () => {
     const first = actionFingerprint({ name: "web_search", input: { service: "youtube", query: "YouTube football streams live" } });

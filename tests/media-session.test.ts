@@ -60,8 +60,25 @@ describe("MediaSession barge-in", () => {
     for (let index = 0; index < 15; index += 1) await session.onMessage(silence);
     for (let index = 0; index < 10; index += 1) await session.onMessage(speechFrame);
     for (let index = 0; index < 43; index += 1) await session.onMessage(silence);
-    expect(capturedBytes).toBeGreaterThanOrEqual(58 * 160);
+    expect(capturedBytes).toBeGreaterThanOrEqual(48 * 160);
     expect(handled).toEqual(["Open Chrome"]);
+  });
+
+  it("uses confirmation-specific transcription hints without echoing the prior command", async () => {
+    const sent: Array<Record<string, unknown>> = []; let hints: Record<string, unknown> | undefined;
+    const ws = { readyState: 1, send: (value: string) => sent.push(JSON.parse(value) as Record<string, unknown>) } as unknown as WebSocket;
+    const now = new Date().toISOString();
+    const task: TaskRecord = { id: "task", callSid: "call", caller: "+13125550101", createdAt: now, updatedAt: now, status: "awaiting_confirmation", title: "test", transcript: [{ at: now, speaker: "caller", text: "India's Got Talent", final: true }] };
+    const orchestrator = { start: async () => task, handle: async () => "On it." } as unknown as Orchestrator;
+    const speech = { transcribe: async (_audio: Buffer, value: Record<string, unknown>) => { hints = value; return "Confirm"; }, synthesize: async () => Buffer.alloc(0) } as unknown as SpeechService;
+    const store = { get: () => task } as unknown as TaskStore;
+    const session = new MediaSession(ws, store, orchestrator, speech);
+    await session.onMessage({ event: "start", streamSid: "stream", start: { callSid: "call", customParameters: {} } });
+    const silence = { event: "media", media: { track: "inbound", payload: Buffer.alloc(160, 0xff).toString("base64") } };
+    const speechFrame = { event: "media", media: { track: "inbound", payload: Buffer.alloc(160, 0).toString("base64") } };
+    for (let index = 0; index < 10; index += 1) await session.onMessage(speechFrame);
+    for (let index = 0; index < 19; index += 1) await session.onMessage(silence);
+    expect(hints).toMatchObject({ confirmationMode: true, pinMode: false }); expect(hints?.previousText).toBeUndefined();
   });
 
   it("waits for final audio playback and closes the call immediately after completion", async () => {
