@@ -79,6 +79,15 @@ export class TaskStore extends EventEmitter {
         COMMIT;
       `);
     }
+    const interrupted = this.db.prepare("SELECT payload_json FROM tasks WHERE status IN ('authenticating', 'listening', 'awaiting_confirmation', 'running')").all() as Array<{ payload_json: string }>;
+    const interruptedAt = new Date().toISOString();
+    const recover = this.db.prepare("UPDATE tasks SET updated_at = ?, status = 'failed', payload_json = ? WHERE id = ?");
+    for (const row of interrupted) {
+      const task = JSON.parse(row.payload_json) as TaskRecord;
+      task.status = "failed"; task.updatedAt = interruptedAt;
+      task.error = "Interrupted before completion because DialDo stopped or restarted.";
+      recover.run(interruptedAt, JSON.stringify(task), task.id);
+    }
   }
 
   private database() {
@@ -94,6 +103,16 @@ export class TaskStore extends EventEmitter {
   get(id: string): TaskRecord | undefined {
     const row = this.database().prepare("SELECT payload_json FROM tasks WHERE id = ?").get(id) as { payload_json: string } | undefined;
     return row ? JSON.parse(row.payload_json) as TaskRecord : undefined;
+  }
+
+  deleteTask(id: string) {
+    const result = this.database().prepare("DELETE FROM tasks WHERE id = ?").run(id);
+    return Number(result.changes) > 0;
+  }
+
+  clearTasks() {
+    const result = this.database().prepare("DELETE FROM tasks").run();
+    return Number(result.changes);
   }
 
   async put(task: TaskRecord) {

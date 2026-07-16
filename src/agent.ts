@@ -187,6 +187,8 @@ export class AgentBrain {
       if (statusCheck) return { speech: "I'll check conservatively.", done: false, toolCall: { name: "check_task_status", arguments: statusCheck } };
       const workflow = parseWorkflowRequest(utterance);
       if (workflow) return { speech: "Starting it.", done: false, toolCall: { name: "run_workflow", arguments: { name: workflow } } };
+      const fileSearch = parseFileSearchRequest(utterance);
+      if (fileSearch) return { speech: "I'm searching your workspace.", done: false, toolCall: { name: "find_files", arguments: fileSearch } };
       const pdfSummary = parsePdfSummaryRequest(utterance);
       if (pdfSummary) return { speech: "I'll create a short Desktop summary.", done: false, toolCall: { name: "summarize_document", arguments: pdfSummary } };
       const bulkOpen = parseBulkOpenRequest(utterance);
@@ -318,6 +320,23 @@ export function parseWorkflowRequest(text: string) {
   if (/\b(?:run|start|trigger)?\s*(?:my\s+)?(?:morning setup|morning routine|start my workday|workday setup)\b/i.test(text)) return "morning_setup";
   if (/\b(?:run|start|trigger)?\s*(?:my\s+)?(?:evening mode|time to relax|relax mode|end my workday)\b/i.test(text)) return "evening_mode";
   return undefined;
+}
+
+export function parseFileSearchRequest(text: string) {
+  if (!/\b(find|locate|look for|search(?:\s+for)?)\b/i.test(text)) return undefined;
+  if (!/\b(files?|folders?|filename|workspace|downloads?|desktop|documents?)\b|\.[a-z0-9]{2,5}\b/i.test(text)) return undefined;
+  if (/\b(?:and|then|after that|also)\b.{0,60}\b(?:open|read|summarize|email|send|share|move|copy|rename|delete|upload|attach)\b/i.test(text)) return undefined;
+  const quoted = text.match(/["“']([^"”']{2,180})["”']/)?.[1];
+  const location = "(?:anywhere\\s+(?:in|on)\\s+|(?:in|inside|under|on)\\s+)(?:my\\s+|the\\s+)?(?:workspace|downloads?|desktop|documents?|computer|mac)";
+  const described = text.match(new RegExp(`\\b(?:contain(?:s|ing)?|called|named)\\s+[\"“']?(.+?)[\"”']?(?=\\s+${location}\\b|[,!?]|\\.(?=\\s|$)|$)`, "i"))?.[1];
+  const direct = text.match(new RegExp(`\\b(?:find|locate|look for|search(?:\\s+for)?)\\s+(?:me\\s+)?(?:the\\s+)?(?:files?\\s+)?(.+?)(?=\\s+${location}\\b|[,!?]|\\.(?=\\s|$)|$)`, "i"))?.[1];
+  const query = (quoted || described || direct || "")
+    .replace(/^(?:whose\s+names?\s+)?(?:contain(?:s|ing)?\s+)?/i, "")
+    .replace(/\s+(?:files?|folders?)$/i, "").trim().slice(0, 180);
+  if (query.length < 2 || /^(?:a|the|any|some|my)\s*(?:files?|folders?)?$/i.test(query)) return undefined;
+  const folder = /\bdownloads?\b/i.test(text) ? "~/Downloads" : /\bdesktop\b/i.test(text) ? "~/Desktop" : /\bdocuments?\b/i.test(text) ? "~/Documents" : ".";
+  const type = /\bfolders?\b/i.test(text) && !/\bfiles?\b/i.test(text) ? "folder" : "file";
+  return { query, path: folder, type };
 }
 
 export function wantsFirstYoutubeResult(text: string) {

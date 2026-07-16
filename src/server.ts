@@ -107,7 +107,7 @@ function usageSummary(tasks: ReturnType<TaskStore["list"]>, users: UserProfile[]
       tasks: sum.tasks + row.tasks, inputTokens: sum.inputTokens + row.inputTokens,
       outputTokens: sum.outputTokens + row.outputTokens, estimatedUsd: sum.estimatedUsd + row.estimatedUsd
     }), { tasks: 0, inputTokens: 0, outputTokens: 0, estimatedUsd: 0 }),
-    projection: { localSpeechPerUser: 2.04, cloudSpeechLowPerUser: 2.27, cloudSpeechHighPerUser: 2.52 }
+    projection: { localSpeechPerUser: 2.04, cloudSpeechLowPerUser: 2.49, cloudSpeechHighPerUser: 2.99 }
   };
 }
 
@@ -175,6 +175,14 @@ export async function createApp(appConfig: AppConfig = config, desktopRuntime?: 
       browser: Boolean(appConfig.browser.executable), production: appConfig.production
     }, desktop: desktopRuntime?.state() ?? { isDesktopApp: false }
     });
+  });
+  app.delete("/api/tasks/:id", (req, res) => {
+    if (!store.deleteTask(req.params.id)) return res.status(404).json({ error: "Task not found." });
+    return res.json({ ok: true });
+  });
+  app.delete("/api/tasks", (_req, res) => {
+    const deleted = store.clearTasks();
+    return res.json({ ok: true, deleted });
   });
   app.get("/api/billing", async (_req, res, next) => {
     try {

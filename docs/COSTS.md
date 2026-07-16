@@ -46,17 +46,17 @@ The agent makes one Responses API call to define the goal and first action, then
 | **GPT-5.4 Nano (quick default)** | **$0.20 / $1.25** | **$0.0012** | **$0.12** | **$1.23** | **$12.25** |
 | GPT-5.4 Mini (complex/visual/recovery) | $0.75 / $4.50 | $0.0045 | $0.45 | $4.50 | $45.00 |
 
-These are reasoning/tool-routing costs only. Local whisper.cpp and Piper add no OpenAI API charge. Budget mode uses `gpt-4o-mini-transcribe`; this reduces speech cost but can make uncommon names, accents, noisy calls, and long instructions less accurate than the full transcription model. TTS-1 is billed separately. Actual speech cost varies with captured speech, output length, retries, and current provider pricing; use OpenAI's usage dashboard rather than treating the estimates below as an invoice.
+These are reasoning/tool-routing costs only. Local whisper.cpp and Piper add no OpenAI API charge. The hybrid configuration uses the stronger `gpt-4o-transcribe` for full commands and the cheaper `gpt-4o-mini-transcribe` only for short PIN and confirmation turns. TTS-1 is billed separately. Actual speech cost varies with captured speech, output length, retries, and current provider pricing; use OpenAI's usage dashboard rather than treating the estimates below as an invoice.
 
 Current web research adds the provider's web-search tool charge plus model tokens. Screenshot-guided UI fallback uses GPT-5.4 Mini image input at high detail for each coordinate-selection step and a low-detail independent verification pass before claiming success, so it can cost materially more than semantic actions and has no honest fixed per-task estimate without the screenshot dimensions and step count. The implementation caps it at 12 visual steps, resizes screenshots to 1152 pixels, and uses it only when semantic tools cannot do the job. Review actual API usage before enabling it broadly.
 
-Cloud OpenAI mini transcription and TTS raise the Nano-floor practical total to roughly $2.27–$2.52/user/month depending on how much the agent talks. Mini visual work is additional. Twilio ConversationRelay replaces the custom speech pipeline but adds $0.07/minute and exceeds the subscription price at the stated 60-minute workload.
+Cloud OpenAI accuracy-first transcription and TTS raise the Nano-floor practical total to roughly $2.49–$2.99/user/month depending on how much the caller and agent talk. Mini visual work is additional. Twilio ConversationRelay replaces the custom speech pipeline but adds $0.07/minute and exceeds the subscription price at the stated 60-minute workload.
 
 | Users | Local speech | Cloud speech estimate | ConversationRelay |
 |---:|---:|---:|---:|
-| 1 | $2.04 | $2.27–$2.52 | >$6 |
-| 10 | $20.40 | $22.70–$25.20 | >$60 |
-| 100 | $204 | $227–$252 | >$600 |
+| 1 | $2.04 | $2.49–$2.99 | >$6 |
+| 10 | $20.40 | $24.90–$29.90 | >$60 |
+| 100 | $204 | $249–$299 | >$600 |
 
 The earlier SignalWire floor of about $1.20/user is a carrier-cost comparison, not the selected end-to-end path: its published number and inbound rates are lower, but its documented cXML stream path does not establish the same drop-in bidirectional audio contract used by this MVP. Add a tested SignalWire Realtime adapter before relying on that figure.
 

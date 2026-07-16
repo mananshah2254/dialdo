@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AgentBrain, wantsFirstYoutubeResult } from "../src/agent.js";
-import { conciseSpeech, parseApplicationDownloadRequest, parseBulkOpenRequest, parseConditionalStatusCheck, parseEmergencyLockdown, parseGoalAdvance, parseGoalDefinition, parseNetflixPlayRequest, parsePdfSummaryRequest, parseWhatsAppFileRequest, parseWorkflowRequest, parseYoutubePlayRequest, selectRelevantTools } from "../src/agent.js";
+import { conciseSpeech, parseApplicationDownloadRequest, parseBulkOpenRequest, parseConditionalStatusCheck, parseEmergencyLockdown, parseFileSearchRequest, parseGoalAdvance, parseGoalDefinition, parseNetflixPlayRequest, parsePdfSummaryRequest, parseWhatsAppFileRequest, parseWorkflowRequest, parseYoutubePlayRequest, selectRelevantTools } from "../src/agent.js";
 import { actionFingerprint, describeAction, initialPlanningModel } from "../src/orchestrator.js";
 import { config } from "../src/config.js";
 import { responseText } from "../src/openai.js";
@@ -98,6 +98,11 @@ describe("planner loop safety", () => {
   it("recognizes natural workflow aliases", () => {
     expect(parseWorkflowRequest("Run my morning setup")).toBe("morning_setup");
     expect(parseWorkflowRequest("Time to relax")).toBe("evening_mode");
+  });
+  it("routes a standalone file-name search directly but preserves compound workflows for planning", () => {
+    expect(parseFileSearchRequest("Find files whose names contain Q3 Budget anywhere in my workspace")).toEqual({ query: "Q3 Budget", path: ".", type: "file" });
+    expect(parseFileSearchRequest("Locate Ead.pdf in Downloads")).toEqual({ query: "Ead.pdf", path: "~/Downloads", type: "file" });
+    expect(parseFileSearchRequest("Find Q3 Pitch and email it to me")).toBeUndefined();
   });
   it("reads generated text from raw Responses API message content", () => {
     expect(responseText({ output: [{ type: "message", content: [{ type: "output_text", text: "finished" }] }] })).toBe("finished");

@@ -10,7 +10,7 @@ The Mac app is the recommended installation for end users. Computer control must
 
 DialDo has separate installers for Apple Silicon and Intel Macs running macOS 12 or newer. Use the matching installer; the architecture-specific Apple Silicon build avoids macOS warnings about Intel helper components.
 
-1. On an Apple Silicon Mac, open `DialDo-0.1.2-arm64.dmg`; on an older Intel Mac, open `DialDo-0.1.2-x64.dmg`. Drag DialDo to Applications.
+1. On an Apple Silicon Mac, open `DialDo-0.1.5-arm64.dmg`; on an older Intel Mac, open `DialDo-0.1.5-x64.dmg`. Drag DialDo to Applications.
 2. For an unsigned development build, Control-click DialDo in Finder, choose **Open**, then confirm. Do not instruct users to disable Gatekeeper globally.
 3. Complete the one-minute activation form: enter the owner-issued access code, the phone number allowed to call, and a 4–12 digit voice PIN. DialDo automatically uses the managed gateway, derives the preferred area code, assigns the Mac owner's name and home folder, selects the low-cost model, enables SMS completion notifications and launch at login, enrolls the Mac, and safely reuses or purchases one dedicated number. Twilio, OpenAI, Cloudflare, service-address, model, workspace, and notification fields are not shown to the installer.
    - During activation, macOS may ask for the Mac login password so DialDo can protect its random installation credential in Keychain. Enter the normal Mac login password and choose **Always Allow**. Onboarding writes the protected settings once, so a stable signed release should require only this one approval.
@@ -77,7 +77,7 @@ For public distribution, use an Apple Developer Program account and a **Develope
 Before release, verify the artifact:
 
 ```bash
-hdiutil verify release/DialDo-0.1.2-arm64.dmg
+hdiutil verify release/DialDo-0.1.5-arm64.dmg
 codesign --verify --deep --strict --verbose=2 release/mac-arm64/DialDo.app
 spctl --assess --type execute --verbose=2 release/mac-arm64/DialDo.app
 ```

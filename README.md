@@ -9,7 +9,7 @@ The same dashboard is also a standalone local web app. Its microphone button pro
 ## What works
 
 - Real inbound calls through either Twilio ConversationRelay or lower-cost bidirectional Media Streams
-- Budget-first phone speech using `gpt-4o-mini-transcribe`, adaptive noise calibration, clipped-word pre-roll, contextual vocabulary, confidence filtering, and optional local whisper.cpp/Piper adapters. The cheaper transcription model may be less accurate for noisy calls, accents, uncommon names, and long instructions.
+- Accuracy-first phone speech using `gpt-4o-transcribe` for full commands and `gpt-4o-mini-transcribe` only for short PIN/confirmation turns, with adaptive noise calibration, clipped-word pre-roll, contextual vocabulary, confidence filtering, and optional local whisper.cpp/Piper adapters. Task planning remains on the cheaper Nano/Mini models.
 - Live conversational transcripts and interruptible responses
 - Caller allowlisting, spoken PIN authentication, signed Twilio webhooks/WebSockets, and confirmation for side effects
 - Goal-directed task execution with an ordered outcome strategy, explicit success criteria, evidence after every step, safe recovery, per-side-effect approval, and a twelve-action outer loop guard

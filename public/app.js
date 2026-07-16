@@ -53,6 +53,7 @@ function render() {
   $("#agentMode").textContent = state.mode === "ai" ? "AI" : "Demo";
   $("#modelState").textContent = state.mode === "ai" ? "Reasoning online" : "No API key";
   $("#completedCount").textContent = tasks.filter((task) => task.status === "completed").length;
+  $("#clearHistory").hidden = tasks.length === 0;
   $("#userCount").textContent = users.filter((user) => user.enabled).length;
   $("#spendTotal").textContent = money(usage.totals?.estimatedUsd, 4);
   $("#endpoint").textContent = state.publicUrl ? `${state.publicUrl}/twilio/voice` : "Not configured";
@@ -117,7 +118,8 @@ function render() {
   renderSetupSummary(users);
   renderBilling();
   if ($("#onboardingDialog")?.open && onboardingStep === 1) renderOnboardingPermissionState();
-  if (state.desktop?.isDesktopApp && (!state.desktop?.onboardingComplete || !users.length) && !onboardingPrompted) {
+  const needsPermissionReview = state.desktop?.onboardingComplete && users.length > 0 && state.permissions?.accessibility === false;
+  if (state.desktop?.isDesktopApp && (!state.desktop?.onboardingComplete || !users.length || needsPermissionReview) && !onboardingPrompted) {
     onboardingPrompted = true; setTimeout(() => openOnboarding(), 250);
   }
 }
@@ -184,7 +186,14 @@ function renderBilling() {
   $("#billingCallUsage").textContent = `${Math.ceil(Number(usage.callSeconds || 0) / 60)} / ${limits.callMinutes || 60} call min`;
   $("#billingAiUsage").textContent = `${Number(usage.aiRequests || 0).toLocaleString()} / ${Number(limits.aiRequests || 1000).toLocaleString()} AI requests`;
   $("#billingSmsUsage").textContent = `${Number(usage.smsMessages || 0)} / ${limits.smsMessages || 50} messages`;
-  $("#billingAction").textContent = billing.hasSubscription || ["active", "trialing", "grace"].includes(billing.state) ? "Manage billing" : billing.state === "launch_free" ? "Add payment method" : "Subscribe for $4.99";
+  if (!billing.configured) {
+    $("#billingMessage").textContent = "Free launch access is active. Payment setup is not open yet, and nothing will be charged until secure checkout is enabled.";
+    $("#billingAction").textContent = "Payments coming soon";
+    $("#billingAction").disabled = true;
+  } else {
+    $("#billingAction").disabled = false;
+    $("#billingAction").textContent = billing.hasSubscription || ["active", "trialing", "grace"].includes(billing.state) ? "Manage billing" : billing.state === "launch_free" ? "Add payment method" : "Subscribe for $4.99";
+  }
 }
 
 async function refresh() {
@@ -202,6 +211,7 @@ async function refresh() {
 
 $("#billingAction")?.addEventListener("click", async () => {
   try {
+    if (!state.billing?.configured) return notify("Secure payment setup is coming soon.");
     const managing = state.billing?.hasSubscription || ["active", "trialing", "grace"].includes(state.billing?.state);
     const result = await api(managing ? "/api/billing/portal" : "/api/billing/checkout", { method: "POST", body: "{}" });
     window.open(result.url, "_blank", "noopener");
@@ -468,6 +478,15 @@ function connectEvents() {
 }
 refresh(); connectEvents();
 $("#userSelect").addEventListener("change", () => { demoTaskId = null; render(); });
+
+$("#clearHistory").addEventListener("click", async () => {
+  if (!window.confirm("Clear all local call and task history? This cannot be undone.")) return;
+  try {
+    const result = await api("/api/tasks", { method: "DELETE" });
+    state.tasks = []; state.usage = { ...state.usage, totals: {}, byUser: [] }; demoTaskId = null;
+    render(); notify(`${result.deleted || 0} history record${result.deleted === 1 ? "" : "s"} cleared`);
+  } catch (error) { notify(error.message, true); }
+});
 
 function ownerSlug(value) { return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40); }
 

@@ -35,8 +35,8 @@ await check("OpenAI reasoning", async () => {
   if (!hasOpenAI(config) || !user) throw new Error("AI access or user is missing.");
   const now = new Date().toISOString();
   const task: TaskRecord = { id: "live-test", callSid: "LIVE-TEST", caller: user.allowedCallers[0]!, userId: user.id, calledNumber: user.phoneNumber, createdAt: now, updatedAt: now, status: "listening", title: "Live test", transcript: [] };
-  const decision = await new AgentBrain(config, tools).decide(task, "Find files whose names contain Q3 Budget anywhere in my workspace.", undefined, user.model);
-  if (!decision.toolCall || !["find_files", "search_files"].includes(decision.toolCall.name)) throw new Error(`Expected a recursive file-search tool; received ${JSON.stringify({ speech: decision.speech, tool: decision.toolCall?.name, goal: decision.goalPlan })}.`);
+  const decision = await new AgentBrain(config, tools).decide(task, "Compare the current pricing of Twilio and Vonage and identify the cheaper option.", undefined, user.model);
+  if (!decision.toolCall) throw new Error(`Expected a tool-backed research plan; received ${JSON.stringify({ speech: decision.speech, goal: decision.goalPlan })}.`);
   if (!decision.goalPlan?.strategy?.length) throw new Error("The planner did not produce an ordered outcome strategy.");
   if (decision.speech.split(/\s+/).length > 18) throw new Error("Agent acknowledgement is too verbose for a call.");
   return `${user.model}: tool selection valid, ${decision.usage?.inputTokens ?? 0} input / ${decision.usage?.outputTokens ?? 0} output tokens`;

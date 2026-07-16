@@ -379,7 +379,7 @@ export function registerProductivityTools(registry: ToolRegistry, config: AppCon
           if (entry.isDirectory() && queue.length < 3000) queue.push(full);
         }
       }
-      return { ok: true, summary: `${found.length} matching item(s) found.`, data: found };
+      return { ok: found.length > 0, summary: `${found.length} matching item(s) found.`, data: found };
     }
   });
 

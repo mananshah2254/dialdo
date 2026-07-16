@@ -28,7 +28,7 @@ const schema = z.object({
   OPENAI_COMPUTER_MODEL: z.string().default("gpt-5.4-mini"),
   OPENAI_RECOVERY_MODEL: z.string().default("gpt-5.4-mini"),
   SPEECH_PROVIDER: z.enum(["openai", "local"]).default("openai"),
-  OPENAI_TRANSCRIBE_MODEL: z.string().default("gpt-4o-mini-transcribe"),
+  OPENAI_TRANSCRIBE_MODEL: z.string().default("gpt-4o-transcribe"),
   OPENAI_FAST_TRANSCRIBE_MODEL: z.string().default("gpt-4o-mini-transcribe"),
   OPENAI_TTS_MODEL: z.string().default("tts-1"),
   OPENAI_TTS_VOICE: z.string().default("alloy"),
