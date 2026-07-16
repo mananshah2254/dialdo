@@ -7,6 +7,7 @@
 }
 *{scrollbar-color:#beb7aa transparent}
 body{background:var(--bg);color:var(--text);font-family:'Plus Jakarta Sans',sans-serif}
+.window-drag-region{display:none}.desktop-app .window-drag-region{display:block;position:fixed;z-index:1000;top:0;left:76px;right:12px;height:28px;-webkit-app-region:drag;-webkit-user-select:none;user-select:none}
 body:before{opacity:.025;background-size:90px 90px}
 .ambient{filter:blur(100px)}.ambient.one{background:#ff7048;opacity:.18;right:-7%;top:-17%}.ambient.two{background:#7f6dff;opacity:.12;left:30%;bottom:-18%}
 aside{width:248px;background:rgba(248,245,238,.86);border-color:var(--line);backdrop-filter:blur(28px);padding:30px 20px}

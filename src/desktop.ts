@@ -291,8 +291,9 @@ function showWindow() {
 function createWindow(port: number) {
   nativeTheme.themeSource = "dark";
   window = new BrowserWindow({
-    width: 1280, height: 840, minWidth: 980, minHeight: 680, show: false,
-    title: "DialDo", titleBarStyle: "hiddenInset", backgroundColor: "#090c11",
+    width: 1280, height: 840, minWidth: 760, minHeight: 560, show: false,
+    title: "DialDo", titleBarStyle: "hiddenInset", trafficLightPosition: { x: 18, y: 17 }, backgroundColor: "#090c11",
+    movable: true, resizable: true, minimizable: true, maximizable: true, fullscreenable: true,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
   window.webContents.setWindowOpenHandler(({ url }) => { void shell.openExternal(url); return { action: "deny" }; });

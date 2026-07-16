@@ -27,6 +27,8 @@ export type BillingAccount = {
   currentPeriodEnd?: string;
   cancelAtPeriodEnd: boolean;
   email?: string;
+  statusChangedAt?: string;
+  stripeEventCreated?: number;
   updatedAt: string;
 };
 
@@ -77,6 +79,8 @@ export class ControlPlaneStore {
         current_period_end TEXT,
         cancel_at_period_end INTEGER NOT NULL DEFAULT 0,
         email TEXT,
+        status_changed_at TEXT,
+        stripe_event_created INTEGER,
         updated_at TEXT NOT NULL,
         FOREIGN KEY(device_id) REFERENCES devices(id) ON DELETE CASCADE
       );
@@ -96,6 +100,10 @@ export class ControlPlaneStore {
         FOREIGN KEY(device_id) REFERENCES devices(id) ON DELETE CASCADE
       );
     `);
+    const billingColumns = new Set((this.db.prepare("PRAGMA table_info(billing_accounts)").all() as Array<{ name: string }>).map((column) => column.name));
+    if (!billingColumns.has("status_changed_at")) this.db.exec("ALTER TABLE billing_accounts ADD COLUMN status_changed_at TEXT");
+    if (!billingColumns.has("stripe_event_created")) this.db.exec("ALTER TABLE billing_accounts ADD COLUMN stripe_event_created INTEGER");
+    this.db.exec("UPDATE billing_accounts SET status_changed_at = updated_at WHERE status_changed_at IS NULL");
   }
 
   private database() {
@@ -180,9 +188,19 @@ export class ControlPlaneStore {
 
   upsertBillingAccount(input: Omit<BillingAccount, "updatedAt">) {
     const updatedAt = new Date().toISOString();
+    const existing = this.getBillingAccount(input.deviceId);
+    const sameSubscription = Boolean(existing?.subscriptionId && input.subscriptionId && existing.subscriptionId === input.subscriptionId);
+    const incomingEvent = input.stripeEventCreated;
+    const existingEvent = existing?.stripeEventCreated;
+    if (sameSubscription && existing && incomingEvent !== undefined && existingEvent !== undefined) {
+      if (incomingEvent < existingEvent) return existing;
+      if (existing.status === "canceled" && input.status !== "canceled" && incomingEvent <= existingEvent) return existing;
+    }
+    const sameState = Boolean(existing && sameSubscription && (input.status ?? existing.status) === existing.status);
+    const statusChangedAt = sameState ? (existing?.statusChangedAt ?? existing?.updatedAt ?? updatedAt) : (input.statusChangedAt ?? updatedAt);
     this.database().prepare(`
-      INSERT INTO billing_accounts(device_id, customer_id, subscription_id, status, current_period_end, cancel_at_period_end, email, updated_at)
-      VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO billing_accounts(device_id, customer_id, subscription_id, status, current_period_end, cancel_at_period_end, email, status_changed_at, stripe_event_created, updated_at)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(device_id) DO UPDATE SET
         customer_id = COALESCE(excluded.customer_id, billing_accounts.customer_id),
         subscription_id = COALESCE(excluded.subscription_id, billing_accounts.subscription_id),
@@ -190,8 +208,10 @@ export class ControlPlaneStore {
         current_period_end = COALESCE(excluded.current_period_end, billing_accounts.current_period_end),
         cancel_at_period_end = excluded.cancel_at_period_end,
         email = COALESCE(excluded.email, billing_accounts.email),
+        status_changed_at = excluded.status_changed_at,
+        stripe_event_created = COALESCE(excluded.stripe_event_created, billing_accounts.stripe_event_created),
         updated_at = excluded.updated_at
-    `).run(input.deviceId, input.customerId ?? null, input.subscriptionId ?? null, input.status ?? null, input.currentPeriodEnd ?? null, input.cancelAtPeriodEnd ? 1 : 0, input.email ?? null, updatedAt);
+    `).run(input.deviceId, input.customerId ?? null, input.subscriptionId ?? null, input.status ?? null, input.currentPeriodEnd ?? null, input.cancelAtPeriodEnd ? 1 : 0, input.email ?? null, statusChangedAt, input.stripeEventCreated ?? null, updatedAt);
     return this.getBillingAccount(input.deviceId)!;
   }
 
@@ -235,6 +255,8 @@ export class ControlPlaneStore {
       ...(row.current_period_end ? { currentPeriodEnd: String(row.current_period_end) } : {}),
       cancelAtPeriodEnd: Boolean(row.cancel_at_period_end),
       ...(row.email ? { email: String(row.email) } : {}),
+      ...(row.status_changed_at ? { statusChangedAt: String(row.status_changed_at) } : {}),
+      ...(row.stripe_event_created !== null && row.stripe_event_created !== undefined ? { stripeEventCreated: Number(row.stripe_event_created) } : {}),
       updatedAt: String(row.updated_at)
     };
   }

@@ -48,6 +48,7 @@ function render() {
   const tasks = state.tasks || [];
   const users = state.users || [];
   const usage = state.usage || { totals: {}, byUser: [], projection: {} };
+  document.body.classList.toggle("desktop-app", Boolean(state.desktop?.isDesktopApp));
   const selectedUser = users.find((user) => user.id === $("#userSelect")?.value) || users[0];
   $("#phone").textContent = selectedUser?.phoneNumber || `${users.length} profile${users.length === 1 ? "" : "s"} — number pending`;
   $("#agentMode").textContent = state.mode === "ai" ? "AI" : "Demo";

@@ -7,7 +7,7 @@ import twilio from "twilio";
 import { WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
 import { ControlPlaneStore } from "./control-plane-store.js";
-import { billingEntitlement, billingStatus, createCheckoutSession, createPortalSession, unixDate, verifyStripeWebhook, type BillingConfig } from "./billing.js";
+import { billingEntitlement, billingStatus, checkoutBillingAccount, createCheckoutSession, createPortalSession, hasManageableSubscription, subscriptionPeriodEnd, verifyStripeWebhook, type BillingConfig } from "./billing.js";
 import { logger } from "./logger.js";
 
 const environmentSchema = z.object({
@@ -87,18 +87,17 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
   app.post("/v1/stripe/webhook", express.raw({ type: "application/json", limit: "1mb" }), (req, res) => {
     if (!Buffer.isBuffer(req.body) || !verifyStripeWebhook(req.body, req.header("stripe-signature"), billing.stripeWebhookSecret)) return res.status(400).send("Invalid webhook signature");
     try {
-      const event = JSON.parse(req.body.toString("utf8")) as { id?: string; type?: string; data?: { object?: Record<string, unknown> } };
+      const event = JSON.parse(req.body.toString("utf8")) as { id?: string; type?: string; created?: number; data?: { object?: Record<string, unknown> } };
       if (!event.id || !event.type || !event.data?.object) return res.status(400).send("Invalid webhook event");
       if (store.hasBillingEvent(event.id)) return res.json({ received: true, duplicate: true });
       const object = event.data.object;
       if (event.type === "checkout.session.completed") {
         const deviceId = String(object.client_reference_id ?? (object.metadata as Record<string, unknown> | undefined)?.deviceId ?? "");
-        if (store.getDevice(deviceId)) store.upsertBillingAccount({
+        if (store.getDevice(deviceId)) store.upsertBillingAccount(checkoutBillingAccount(store.getBillingAccount(deviceId), {
           deviceId, customerId: typeof object.customer === "string" ? object.customer : undefined,
           subscriptionId: typeof object.subscription === "string" ? object.subscription : undefined,
-          email: String((object.customer_details as Record<string, unknown> | undefined)?.email ?? "") || undefined,
-          status: "pending", cancelAtPeriodEnd: false
-        });
+          email: String((object.customer_details as Record<string, unknown> | undefined)?.email ?? "") || undefined
+        }));
       } else if (event.type.startsWith("customer.subscription.")) {
         const customerId = typeof object.customer === "string" ? object.customer : undefined;
         const subscriptionId = typeof object.id === "string" ? object.id : undefined;
@@ -106,7 +105,8 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
         const deviceId = (metadataDevice && store.getDevice(metadataDevice) ? metadataDevice : store.findBillingAccount({ customerId, subscriptionId })?.deviceId) ?? "";
         if (deviceId) store.upsertBillingAccount({
           deviceId, customerId, subscriptionId, status: event.type.endsWith(".deleted") ? "canceled" : String(object.status ?? "inactive"),
-          currentPeriodEnd: unixDate(object.current_period_end), cancelAtPeriodEnd: Boolean(object.cancel_at_period_end)
+          currentPeriodEnd: subscriptionPeriodEnd(object), cancelAtPeriodEnd: Boolean(object.cancel_at_period_end),
+          stripeEventCreated: Number.isFinite(Number(event.created)) ? Number(event.created) : undefined
         });
       }
       store.recordBillingEvent(event.id, event.type);
@@ -224,9 +224,8 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     const deviceId = (req as express.Request & { deviceId: string }).deviceId;
     try {
       const input = z.object({ email: z.string().email().optional() }).parse(req.body ?? {});
-      const entitlement = entitlementFor(deviceId);
       const account = store.getBillingAccount(deviceId);
-      if (entitlement.state === "active" || entitlement.state === "trialing" || account?.subscriptionId) return res.status(409).json({ error: "A subscription already exists. Use Manage billing instead." });
+      if (hasManageableSubscription(account)) return res.status(409).json({ error: "A subscription already exists. Use Manage billing instead." });
       return res.json(await createCheckoutSession(billing, { deviceId, account, email: input.email }));
     } catch (error) { next(error); }
   });

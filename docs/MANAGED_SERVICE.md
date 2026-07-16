@@ -41,7 +41,7 @@ Do not run the same Cloudflare hostname as independent tunnels to several Macs. 
 - No card is required during launch. A customer may optionally add a card early through Stripe Checkout; Stripe creates a subscription trial ending at the cutoff and does not charge before then.
 - Beginning August 16, a valid `active` or `trialing` Stripe subscription is required. `past_due` subscriptions receive a three-day grace period by default. Calls, number claims, AI proxying, artifacts, and SMS then fail closed, while the device relay and billing screen remain available for recovery.
 - The $4.99 plan defaults to 60 call minutes, 1,000 AI requests, and 50 SMS/MMS notifications per calendar month. These are cost-protection allowances, not unlimited usage. Change the `BILLING_MAX_*` variables only after reviewing real margins.
-- Checkout and the Customer Portal are Stripe-hosted; DialDo never receives or stores full card details. Webhook signatures are verified and event IDs are recorded to prevent duplicate processing.
+- Checkout and the Customer Portal are Stripe-hosted; DialDo never receives or stores full card details. Webhook signatures are verified, event IDs prevent duplicate processing, stale subscription events cannot overwrite newer state, and renewal dates are read from Stripe's current item-level billing periods.
 - Cancellation remains active through the paid period reported by Stripe. This build does not automatically release the dedicated Twilio number on cancellation; establish a clearly disclosed retention/release policy before public launch.
 
 The central API exposes only these product-specific operations:

@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import type { BillingAccount, MonthlyUsage } from "./control-plane-store.js";
 
 export type BillingConfig = {
@@ -41,7 +41,7 @@ export function billingEntitlement(account: BillingAccount | undefined, config: 
     return { ...common, allowed, state: allowed ? "active" : "inactive", message: allowed ? "Your subscription is active." : "Your subscription is inactive." };
   }
   if (account?.status === "past_due") {
-    const graceEnd = new Date(new Date(account.updatedAt).getTime() + config.graceDays * 86_400_000);
+    const graceEnd = new Date(new Date(account.statusChangedAt ?? account.updatedAt).getTime() + config.graceDays * 86_400_000);
     if (now < graceEnd) return { ...common, allowed: true, state: "grace", message: "Payment needs attention. DialDo remains active during the grace period." };
   }
   return { ...common, allowed: false, state: "inactive", message: "A $4.99 monthly subscription is required to use DialDo." };
@@ -50,11 +50,33 @@ export function billingEntitlement(account: BillingAccount | undefined, config: 
 export function billingStatus(account: BillingAccount | undefined, usage: MonthlyUsage, config: BillingConfig, now = new Date()) {
   return {
     ...billingEntitlement(account, config, now),
-    hasSubscription: Boolean(account?.subscriptionId),
+    hasSubscription: hasManageableSubscription(account),
     configured: Boolean(config.stripeSecretKey && config.stripePriceId && config.stripeWebhookSecret),
     usage,
     limits: { aiRequests: config.maxAiRequests, smsMessages: config.maxSmsMessages, callMinutes: config.maxCallMinutes },
     plan: { name: "DialDo Personal", interval: "month", dedicatedNumber: true }
+  };
+}
+
+export function hasManageableSubscription(account: BillingAccount | undefined) {
+  if (!account?.subscriptionId) return false;
+  return !new Set(["canceled", "cancelled", "incomplete_expired"]).has(account.status ?? "pending");
+}
+
+export function checkoutBillingAccount(existing: BillingAccount | undefined, input: {
+  deviceId: string; customerId?: string; subscriptionId?: string; email?: string;
+}): Omit<BillingAccount, "updatedAt"> {
+  const preservesExistingSubscription = Boolean(existing && (!input.subscriptionId || input.subscriptionId === existing.subscriptionId));
+  return {
+    deviceId: input.deviceId,
+    customerId: input.customerId ?? existing?.customerId,
+    subscriptionId: input.subscriptionId ?? existing?.subscriptionId,
+    email: input.email ?? existing?.email,
+    status: preservesExistingSubscription ? (existing?.status ?? "pending") : "pending",
+    currentPeriodEnd: preservesExistingSubscription ? existing?.currentPeriodEnd : undefined,
+    cancelAtPeriodEnd: preservesExistingSubscription ? (existing?.cancelAtPeriodEnd ?? false) : false,
+    statusChangedAt: preservesExistingSubscription ? existing?.statusChangedAt : undefined,
+    stripeEventCreated: preservesExistingSubscription ? existing?.stripeEventCreated : undefined
   };
 }
 
@@ -96,7 +118,7 @@ export async function createCheckoutSession(config: BillingConfig, input: { devi
   else if (input.email) body.set("customer_email", input.email);
   const trialEnd = Math.floor(config.freeUntil.getTime() / 1000);
   if (config.freeUntil.getTime() - Date.now() > 48 * 60 * 60_000) body.set("subscription_data[trial_end]", String(trialEnd));
-  const session = await stripeRequest(config, "checkout/sessions", body, `checkout-${input.deviceId}-${new Date().toISOString().slice(0, 10)}`);
+  const session = await stripeRequest(config, "checkout/sessions", body, `checkout-${input.deviceId}-${randomUUID()}`);
   if (!session.url) throw Object.assign(new Error("Stripe did not return a checkout link."), { statusCode: 502 });
   return { url: String(session.url), sessionId: String(session.id) };
 }
@@ -127,4 +149,13 @@ export function verifyStripeWebhook(rawBody: Buffer, signatureHeader: string | u
 export function unixDate(value: unknown) {
   const seconds = Number(value);
   return Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000).toISOString() : undefined;
+}
+
+export function subscriptionPeriodEnd(subscription: Record<string, unknown>) {
+  const items = subscription.items as Record<string, unknown> | undefined;
+  const data = Array.isArray(items?.data) ? items.data : [];
+  const candidates = [subscription.current_period_end, ...data.map((item) => (item as Record<string, unknown> | undefined)?.current_period_end)]
+    .map(Number)
+    .filter((value) => Number.isFinite(value) && value > 0);
+  return candidates.length ? unixDate(Math.max(...candidates)) : undefined;
 }
