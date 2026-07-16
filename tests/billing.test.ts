@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
-import { describe, expect, it } from "vitest";
-import { billingEntitlement, billingStatus, checkoutBillingAccount, hasManageableSubscription, subscriptionPeriodEnd, verifyStripeWebhook, type BillingConfig } from "../src/billing.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { billingEntitlement, billingStatus, checkoutBillingAccount, createCheckoutSession, hasManageableSubscription, subscriptionPeriodEnd, verifyStripeWebhook, type BillingConfig } from "../src/billing.js";
 import type { BillingAccount } from "../src/control-plane-store.js";
 
 const config: BillingConfig = {
@@ -8,6 +8,7 @@ const config: BillingConfig = {
   currency: "usd", graceDays: 3, maxAiRequests: 1000, maxSmsMessages: 50, maxCallMinutes: 60,
   publicUrl: "https://voice.example.com"
 };
+afterEach(() => vi.restoreAllMocks());
 
 describe("billing entitlements", () => {
   it("allows every enrolled Mac through the end of August 15 without a card", () => {
@@ -53,6 +54,21 @@ describe("billing entitlements", () => {
     expect(hasManageableSubscription({ ...base, status: "canceled" })).toBe(false);
     expect(hasManageableSubscription({ ...base, status: "incomplete_expired" })).toBe(false);
     expect(billingStatus({ ...base, status: "canceled" }, { period: "2026-08", aiRequests: 0, smsMessages: 0, callSeconds: 0 }, config).hasSubscription).toBe(false);
+  });
+
+  it("attaches Checkout to the stable account identity instead of one Mac", async () => {
+    let requestBody = "";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      requestBody = String(init?.body ?? "");
+      return new Response(JSON.stringify({ id: "cs_test", url: "https://checkout.stripe.com/test" }), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    const paidConfig = { ...config, stripeSecretKey: "sk_test_value", stripePriceId: "price_test" };
+    await createCheckoutSession(paidConfig, { deviceId: "device-id", accountId: "account-id", email: "owner@example.com" });
+    const body = new URLSearchParams(requestBody);
+    expect(body.get("client_reference_id")).toBe("account-id");
+    expect(body.get("metadata[accountId]")).toBe("account-id");
+    expect(body.get("metadata[deviceId]")).toBe("device-id");
+    expect(body.get("subscription_data[metadata][accountId]")).toBe("account-id");
   });
 
   it("accepts only a fresh, correctly signed Stripe payload", () => {

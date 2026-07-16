@@ -64,11 +64,12 @@ export function hasManageableSubscription(account: BillingAccount | undefined) {
 }
 
 export function checkoutBillingAccount(existing: BillingAccount | undefined, input: {
-  deviceId: string; customerId?: string; subscriptionId?: string; email?: string;
+  deviceId: string; accountId?: string; customerId?: string; subscriptionId?: string; email?: string;
 }): Omit<BillingAccount, "updatedAt"> {
   const preservesExistingSubscription = Boolean(existing && (!input.subscriptionId || input.subscriptionId === existing.subscriptionId));
   return {
     deviceId: input.deviceId,
+    accountId: input.accountId ?? existing?.accountId,
     customerId: input.customerId ?? existing?.customerId,
     subscriptionId: input.subscriptionId ?? existing?.subscriptionId,
     email: input.email ?? existing?.email,
@@ -100,13 +101,13 @@ async function stripeRequest(config: BillingConfig, path: string, body: URLSearc
   return result;
 }
 
-export async function createCheckoutSession(config: BillingConfig, input: { deviceId: string; account?: BillingAccount; email?: string }) {
+export async function createCheckoutSession(config: BillingConfig, input: { deviceId: string; accountId?: string; account?: BillingAccount; email?: string }) {
   if (!config.stripePriceId) throw Object.assign(new Error("The Stripe price is not configured yet."), { statusCode: 503 });
   const body = new URLSearchParams({
     mode: "subscription",
     "line_items[0][price]": config.stripePriceId,
     "line_items[0][quantity]": "1",
-    client_reference_id: input.deviceId,
+    client_reference_id: input.accountId ?? input.deviceId,
     "metadata[deviceId]": input.deviceId,
     "subscription_data[metadata][deviceId]": input.deviceId,
     success_url: `${config.publicUrl}/billing/success?session_id={CHECKOUT_SESSION_ID}`,
@@ -114,6 +115,10 @@ export async function createCheckoutSession(config: BillingConfig, input: { devi
     allow_promotion_codes: "true",
     payment_method_collection: "always"
   });
+  if (input.accountId) {
+    body.set("metadata[accountId]", input.accountId);
+    body.set("subscription_data[metadata][accountId]", input.accountId);
+  }
   if (input.account?.customerId) body.set("customer", input.account.customerId);
   else if (input.email) body.set("customer_email", input.email);
   const trialEnd = Math.floor(config.freeUntil.getTime() / 1000);
@@ -128,6 +133,12 @@ export async function createPortalSession(config: BillingConfig, account: Billin
   const session = await stripeRequest(config, "billing_portal/sessions", new URLSearchParams({ customer: account.customerId, return_url: config.publicUrl }));
   if (!session.url) throw Object.assign(new Error("Stripe did not return a billing portal link."), { statusCode: 502 });
   return { url: String(session.url) };
+}
+
+export async function linkStripeCustomerToAccount(config: BillingConfig, customerId: string, accountId: string) {
+  await stripeRequest(config, `customers/${encodeURIComponent(customerId)}`, new URLSearchParams({
+    "metadata[dialdoAccountId]": accountId
+  }), `dialdo-customer-${accountId}`);
 }
 
 export function verifyStripeWebhook(rawBody: Buffer, signatureHeader: string | undefined, secret: string | undefined, nowSeconds = Math.floor(Date.now() / 1000)) {

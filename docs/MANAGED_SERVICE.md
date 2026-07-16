@@ -28,12 +28,13 @@ Do not run the same Cloudflare hostname as independent tunnels to several Macs. 
 ## Deploy the gateway
 
 1. Immediately revoke and replace any Twilio or OpenAI credential that has appeared in chat, source code, logs, or screenshots.
-2. Copy `.env.control-plane.example` to `.env.control-plane` on the server. Generate a long random `CONTROL_PLANE_ENROLLMENT_CODE`, store the Primary Twilio Auth Token in `TWILIO_WEBHOOK_AUTH_TOKEN`, and keep every value in the deployment secret manager.
+2. Copy `.env.control-plane.example` to `.env.control-plane` on the server. Keep a long random `CONTROL_PLANE_ENROLLMENT_CODE` only for legacy migrations, store the Primary Twilio Auth Token in `TWILIO_WEBHOOK_AUTH_TOKEN`, and keep every value in the deployment secret manager.
 3. Deploy `Dockerfile.control-plane` on one always-online Linux container with a persistent volume mounted at `/data`. The compose file binds the service to loopback for use behind a reverse proxy. TLS must terminate at the exact `CONTROL_PLANE_PUBLIC_URL`.
 4. Point `voice.gitpixelpush.com` at this central service and verify `GET /health`. Remove or disable the old hostname route to port 8787 on the original Mac.
 5. Keep one gateway instance while it uses SQLite and in-memory WebSocket presence. Back up `/data/control-plane.sqlite` with SQLite-aware tooling. Multiple replicas require shared routing/presence infrastructure and are intentionally not enabled by this build.
-6. In Stripe, create one recurring USD price for **$4.99/month**, enable the hosted Customer Portal, and add a webhook endpoint at `https://voice.gitpixelpush.com/v1/stripe/webhook` for `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, and `customer.subscription.deleted`. Store the resulting secret values as `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, and `STRIPE_WEBHOOK_SECRET`.
-7. Configure provider spend alerts, a 15-minute maximum call duration, an AI request limit, and Twilio geographic permissions before distributing invitations.
+6. In Google Cloud, configure the OAuth consent screen and create an OAuth 2.0 **Web application** client. Add only `https://voice.gitpixelpush.com/v1/auth/google/callback` as the authorized redirect URI, then store its credentials as `GOOGLE_AUTH_CLIENT_ID` and `GOOGLE_AUTH_CLIENT_SECRET`. Account login requests only OpenID, email, and profile scopes; Google Workspace tool permissions remain a later, optional local connection.
+7. In Stripe, create one recurring USD price for **$4.99/month**, enable the hosted Customer Portal, and add a webhook endpoint at `https://voice.gitpixelpush.com/v1/stripe/webhook` for `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, and `customer.subscription.deleted`. Store the resulting secret values as `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, and `STRIPE_WEBHOOK_SECRET`.
+8. Configure provider spend alerts, a 15-minute maximum call duration, an AI request limit, and Twilio geographic permissions before distributing invitations.
 
 ## Launch offer and subscription behavior
 
@@ -42,11 +43,14 @@ Do not run the same Cloudflare hostname as independent tunnels to several Macs. 
 - Beginning August 16, a valid `active` or `trialing` Stripe subscription is required. `past_due` subscriptions receive a three-day grace period by default. Calls, number claims, AI proxying, artifacts, and SMS then fail closed, while the device relay and billing screen remain available for recovery.
 - The $4.99 plan defaults to 60 call minutes, 1,000 AI requests, and 50 SMS/MMS notifications per calendar month. These are cost-protection allowances, not unlimited usage. Change the `BILLING_MAX_*` variables only after reviewing real margins.
 - Checkout and the Customer Portal are Stripe-hosted; DialDo never receives or stores full card details. Webhook signatures are verified, event IDs prevent duplicate processing, stale subscription events cannot overwrite newer state, and renewal dates are read from Stripe's current item-level billing periods.
+- Stripe customers and subscriptions are linked to the immutable DialDo account ID derived from Google's stable `sub` identity, not to an email address or one Mac installation. A reinstall therefore retains paid status even when the Google email address changes.
 - Cancellation remains active through the paid period reported by Stripe. This build does not automatically release the dedicated Twilio number on cancellation; establish a clearly disclosed retention/release policy before public launch.
 
 The central API exposes only these product-specific operations:
 
-- `POST /v1/enroll`: enroll a random per-installation device credential using the owner-issued invitation code.
+- `POST /v1/auth/google/start`, `GET /v1/auth/google/callback`, and `POST /v1/auth/google/status`: perform a short-lived, state-checked, PKCE-protected Google account pairing without exposing the client secret to the Mac.
+- `GET /v1/account`: return the authenticated device's account, number, and account-level billing state.
+- `POST /v1/enroll`: legacy fallback for installations created before Google account onboarding.
 - `POST /v1/claim-number`: idempotently reuse a safe unassigned owned number or purchase one number, then bind it to the device.
 - `GET /v1/billing`, `POST /v1/billing/checkout`, and `POST /v1/billing/portal`: return the server entitlement or open Stripe-hosted billing.
 - `POST /v1/stripe/webhook`: accept only verified Stripe lifecycle events.
@@ -58,15 +62,15 @@ The central API exposes only these product-specific operations:
 ## Friend installation flow
 
 1. The friend installs and opens the signed/notarized DMG.
-2. They enter only the owner-issued access code, the exact phone number allowed to call, and a spoken PIN, then accept the concise transcription and number-charge notice. They never see the gateway address or the Twilio and OpenAI keys.
-3. One click derives the caller's North American area code when available (otherwise using the service default), uses the local macOS account name and home folder, selects the managed gateway and low-cost model, enables SMS completion notifications and launch at login, enrolls the Mac, and claims a dedicated number. It reuses any safe unassigned owned number before purchasing and falls back to another available US number when the preferred area has no inventory.
-4. Number assignment is idempotent per device, so retries do not buy another number.
+2. They continue with Google, then enter the exact phone number allowed to call and a spoken PIN. They never see the gateway address or the Twilio and OpenAI keys.
+3. The central service verifies Google's signed ID token, binds a random encrypted Mac credential to the stable Google subject, and restores the account's number, subscription, and usage if it already exists.
+4. For a new account, one click derives the caller's North American area code, uses the local home folder, selects the low-cost model, enables SMS completion notifications and launch at login, and claims one dedicated number. It reuses any safe unassigned owned number before purchasing.
 5. The final screen guides the user through Accessibility, Application Control (Automation), Screen Recording, and optional Full Disk Access in the correct order. Apple requires the person at the Mac to approve these; no legitimate installer can bypass that interaction. App Management is separate and macOS requests it only when an approved task actually modifies an installed app bundle.
 6. DialDo restarts, opens its outbound relay, and becomes reachable at the assigned number while the Mac is awake, online, and logged in.
 
 ## Production boundaries
 
-- The current enrollment code is an owner-issued invitation. Rotate it if it leaks. Before public self-service, replace the shared code with accounts, email verification, single-use invitations, abuse detection, and an operator console; billing and per-device budgets are already enforced centrally.
+- Google sign-in removes the shared invitation code from normal onboarding. Keep the legacy code private until all older installations are migrated, then disable that endpoint. Add explicit terms acceptance, account deletion, privacy-policy links, abuse detection, and an operator console before unrestricted public launch.
 - The gateway is a single stateful instance. A restart disconnects active calls; the Mac reconnects automatically with exponential backoff.
 - Phone numbers can require addresses, regulatory bundles, identity verification, or emergency-calling configuration depending on country and number type. Failed purchases are returned clearly.
 - The Mac still performs privileged actions. An offline, sleeping, powered-off, logged-out, or FileVault-locked Mac cannot be controlled by the gateway.

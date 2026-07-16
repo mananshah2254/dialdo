@@ -10,9 +10,10 @@ The Mac app is the recommended installation for end users. Computer control must
 
 DialDo has separate installers for Apple Silicon and Intel Macs running macOS 12 or newer. Use the matching installer; the architecture-specific Apple Silicon build avoids macOS warnings about Intel helper components.
 
-1. On an Apple Silicon Mac, open `DialDo-0.1.5-arm64.dmg`; on an older Intel Mac, open `DialDo-0.1.5-x64.dmg`. Drag DialDo to Applications.
+1. On an Apple Silicon Mac, open `DialDo-0.2.0-arm64.dmg`; on an older Intel Mac, open `DialDo-0.2.0-x64.dmg`. Drag DialDo to Applications.
 2. For an unsigned development build, Control-click DialDo in Finder, choose **Open**, then confirm. Do not instruct users to disable Gatekeeper globally.
-3. Complete the one-minute activation form: enter the owner-issued access code, the phone number allowed to call, and a 4–12 digit voice PIN. DialDo automatically uses the managed gateway, derives the preferred area code, assigns the Mac owner's name and home folder, selects the low-cost model, enables SMS completion notifications and launch at login, enrolls the Mac, and safely reuses or purchases one dedicated number. Twilio, OpenAI, Cloudflare, service-address, model, workspace, and notification fields are not shown to the installer.
+3. Complete the guided activation: sign in with Google, enter the phone number allowed to call, and choose a 4–12 digit voice PIN. DialDo requests only `openid`, email, and profile during account creation; Gmail, Calendar, and Drive remain separate optional integrations. The app derives the preferred area code, uses the Mac owner's home folder, enables SMS completion notifications and launch at login, pairs the Mac, and safely reuses or purchases one dedicated number. Twilio, OpenAI, Cloudflare, service-address, model, workspace, and notification fields are not shown to the installer.
+   - The Google account owns the DialDo subscription and personal number. Reinstalling on a replacement Mac with the same account moves that number and entitlement to the replacement and disables the previous Mac session. DialDo Personal includes one active Mac and one number per account.
    - During activation, macOS may ask for the Mac login password so DialDo can protect its random installation credential in Keychain. Enter the normal Mac login password and choose **Always Allow**. Onboarding writes the protected settings once, so a stable signed release should require only this one approval.
    - Ad-hoc development builds do not have a stable Apple signing identity. macOS can therefore ask again after each rebuild because it cannot prove the replacement app is the same publisher. This cannot be bypassed securely in application code; Developer ID signing and notarization are the production fix.
 4. In **System Settings → Privacy & Security**, grant DialDo only the permissions needed for the enabled tools:
@@ -77,7 +78,7 @@ For public distribution, use an Apple Developer Program account and a **Develope
 Before release, verify the artifact:
 
 ```bash
-hdiutil verify release/DialDo-0.1.5-arm64.dmg
+hdiutil verify release/DialDo-0.2.0-arm64.dmg
 codesign --verify --deep --strict --verbose=2 release/mac-arm64/DialDo.app
 spctl --assess --type execute --verbose=2 release/mac-arm64/DialDo.app
 ```

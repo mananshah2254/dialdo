@@ -134,6 +134,25 @@ export async function createApp(appConfig: AppConfig = config, desktopRuntime?: 
   const createPhoneInventory = dependencies.createPhoneInventory ?? createTwilioPhoneInventory;
   let userProvisioning = false;
 
+  const desktopManagedRequest = async <T extends Record<string, unknown>>(pathname: string, options: {
+    method?: string; body?: Record<string, unknown>; authenticated?: boolean;
+  } = {}) => {
+    const managed = desktopRuntime?.managedConfiguration?.();
+    if (!managed?.controlPlaneUrl || !managed.deviceId || !managed.deviceToken) throw Object.assign(new Error("Managed DialDo setup is unavailable."), { statusCode: 503 });
+    const response = await fetch(`${managed.controlPlaneUrl.replace(/\/$/, "")}${pathname}`, {
+      method: options.method ?? "GET",
+      headers: {
+        "content-type": "application/json",
+        ...(options.authenticated === false ? {} : { authorization: `Bearer ${managed.deviceId}.${managed.deviceToken}` })
+      },
+      ...(options.body ? { body: JSON.stringify(options.body) } : {}),
+      signal: AbortSignal.timeout(30_000)
+    });
+    const result = await response.json().catch(() => ({})) as T & { error?: string };
+    if (!response.ok) throw Object.assign(new Error(result.error || `Managed service request failed (${response.status}).`), { statusCode: response.status, data: result });
+    return result;
+  };
+
   app.use(express.urlencoded({
     extended: false,
     verify: (req, _res, buffer) => { (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(buffer); }
@@ -187,15 +206,55 @@ export async function createApp(appConfig: AppConfig = config, desktopRuntime?: 
   app.get("/api/billing", async (_req, res, next) => {
     try {
       if (appConfig.phoneMode !== "managed") return res.json({ state: "disabled", allowed: true });
-      return res.json(await managedRequest(appConfig, "/v1/billing"));
+      return res.json(desktopRuntime ? await desktopManagedRequest("/v1/billing") : await managedRequest(appConfig, "/v1/billing"));
+    } catch (error) { next(error); }
+  });
+  app.get("/api/account", async (_req, res, next) => {
+    try {
+      if (!desktopRuntime || appConfig.phoneMode !== "managed") return res.json({ signedIn: false });
+      const result = await desktopManagedRequest<{ account?: Record<string, unknown>; number?: string }>("/v1/account");
+      return res.json({ signedIn: Boolean(result.account), ...result });
+    } catch (error) {
+      if ([401, 404].includes(Number((error as { statusCode?: number }).statusCode))) return res.json({ signedIn: false });
+      next(error);
+    }
+  });
+  app.post("/api/account/google/start", async (req, res, next) => {
+    try {
+      z.object({ acceptTerms: z.literal(true) }).parse(req.body);
+      const managed = desktopRuntime?.managedConfiguration?.();
+      const desktopState = desktopRuntime?.state() ?? {};
+      if (!managed?.deviceId || !managed.deviceToken) return res.status(503).json({ error: "This Mac installation identity is unavailable." });
+      return res.status(201).json(await desktopManagedRequest("/v1/auth/google/start", {
+        method: "POST", authenticated: false, body: {
+          deviceId: managed.deviceId, deviceToken: managed.deviceToken,
+          label: String(desktopState.defaultOwnerName ?? "DialDo Mac").slice(0, 100),
+          acceptTerms: true
+        }
+      }));
+    } catch (error) { next(error); }
+  });
+  app.post("/api/account/google/status", async (req, res, next) => {
+    try {
+      const input = z.object({ attemptId: z.string().uuid(), secret: z.string().min(32).max(256) }).parse(req.body);
+      return res.json(await desktopManagedRequest("/v1/auth/google/status", { method: "POST", authenticated: false, body: input }));
     } catch (error) { next(error); }
   });
   app.post("/api/billing/checkout", async (req, res, next) => {
-    try { return res.json(await managedRequest(appConfig, "/v1/billing/checkout", { method: "POST", body: { ...(req.body?.email ? { email: String(req.body.email) } : {}) } })); }
+    try {
+      const body = { ...(req.body?.email ? { email: String(req.body.email) } : {}) };
+      return res.json(desktopRuntime
+        ? await desktopManagedRequest("/v1/billing/checkout", { method: "POST", body })
+        : await managedRequest(appConfig, "/v1/billing/checkout", { method: "POST", body }));
+    }
     catch (error) { next(error); }
   });
   app.post("/api/billing/portal", async (_req, res, next) => {
-    try { return res.json(await managedRequest(appConfig, "/v1/billing/portal", { method: "POST", body: {} })); }
+    try {
+      return res.json(desktopRuntime
+        ? await desktopManagedRequest("/v1/billing/portal", { method: "POST", body: {} })
+        : await managedRequest(appConfig, "/v1/billing/portal", { method: "POST", body: {} }));
+    }
     catch (error) { next(error); }
   });
   app.get("/api/desktop/settings", (_req, res) => {
@@ -309,15 +368,20 @@ export async function createApp(appConfig: AppConfig = config, desktopRuntime?: 
       if (managedMode) {
         const managed = desktopRuntime?.managedConfiguration?.();
         if (!managed?.controlPlaneUrl || !managed.deviceId || !managed.deviceToken) return res.status(503).json({ error: "The managed DialDo service is not configured for this installation." });
-        if (!input.enrollmentCode) return res.status(400).json({ error: "Enter the installation invitation code." });
         const credential = `${managed.deviceId}.${managed.deviceToken}`;
-        const enrollResponse = await fetch(`${managed.controlPlaneUrl.replace(/\/$/, "")}/v1/enroll`, {
-          method: "POST", headers: { "content-type": "application/json", "x-enrollment-code": input.enrollmentCode },
-          body: JSON.stringify({ deviceId: managed.deviceId, deviceToken: managed.deviceToken, label: input.name }), signal: AbortSignal.timeout(30_000)
+        const deviceResponse = await fetch(`${managed.controlPlaneUrl.replace(/\/$/, "")}/v1/device`, {
+          headers: { authorization: `Bearer ${credential}` }, signal: AbortSignal.timeout(15_000)
         });
-        if (!enrollResponse.ok) {
-          const body = await enrollResponse.json().catch(() => ({})) as { error?: string };
-          return res.status(enrollResponse.status).json({ error: body.error || `Enrollment failed (${enrollResponse.status}).` });
+        if (!deviceResponse.ok) {
+          if (!input.enrollmentCode) return res.status(401).json({ error: "Sign in with Google before claiming your DialDo number." });
+          const enrollResponse = await fetch(`${managed.controlPlaneUrl.replace(/\/$/, "")}/v1/enroll`, {
+            method: "POST", headers: { "content-type": "application/json", "x-enrollment-code": input.enrollmentCode },
+            body: JSON.stringify({ deviceId: managed.deviceId, deviceToken: managed.deviceToken, label: input.name }), signal: AbortSignal.timeout(30_000)
+          });
+          if (!enrollResponse.ok) {
+            const body = await enrollResponse.json().catch(() => ({})) as { error?: string };
+            return res.status(enrollResponse.status).json({ error: body.error || `Enrollment failed (${enrollResponse.status}).` });
+          }
         }
         const claimResponse = await fetch(`${managed.controlPlaneUrl.replace(/\/$/, "")}/v1/claim-number`, {
           method: "POST", headers: { authorization: `Bearer ${credential}`, "content-type": "application/json" },

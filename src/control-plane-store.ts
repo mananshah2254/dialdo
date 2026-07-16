@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -6,9 +6,19 @@ import { DatabaseSync } from "node:sqlite";
 export type ManagedDevice = {
   id: string;
   label: string;
+  accountId?: string;
   enabled: boolean;
   createdAt: string;
   lastSeenAt?: string;
+};
+
+export type ManagedAccount = {
+  id: string;
+  email: string;
+  name: string;
+  picture?: string;
+  createdAt: string;
+  updatedAt: string;
 };
 
 export type ManagedNumber = {
@@ -21,6 +31,7 @@ export type ManagedNumber = {
 
 export type BillingAccount = {
   deviceId: string;
+  accountId?: string;
   customerId?: string;
   subscriptionId?: string;
   status?: string;
@@ -30,6 +41,12 @@ export type BillingAccount = {
   statusChangedAt?: string;
   stripeEventCreated?: number;
   updatedAt: string;
+};
+
+export type AuthAttemptStatus = {
+  status: "pending" | "complete" | "failed" | "expired";
+  account?: ManagedAccount;
+  error?: string;
 };
 
 export type MonthlyUsage = {
@@ -54,13 +71,26 @@ export class ControlPlaneStore {
     this.db.exec(`
       PRAGMA journal_mode=WAL;
       PRAGMA foreign_keys=ON;
+      CREATE TABLE IF NOT EXISTS accounts (
+        id TEXT PRIMARY KEY,
+        google_subject TEXT NOT NULL UNIQUE,
+        email TEXT NOT NULL,
+        name TEXT NOT NULL,
+        picture TEXT,
+        terms_version TEXT,
+        terms_accepted_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS devices (
         id TEXT PRIMARY KEY,
         label TEXT NOT NULL,
         token_hash BLOB NOT NULL,
+        account_id TEXT,
         enabled INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL,
-        last_seen_at TEXT
+        last_seen_at TEXT,
+        FOREIGN KEY(account_id) REFERENCES accounts(id) ON DELETE SET NULL
       );
       CREATE TABLE IF NOT EXISTS phone_numbers (
         phone_number TEXT PRIMARY KEY,
@@ -73,6 +103,7 @@ export class ControlPlaneStore {
       CREATE INDEX IF NOT EXISTS idx_phone_route ON phone_numbers(route_token);
       CREATE TABLE IF NOT EXISTS billing_accounts (
         device_id TEXT PRIMARY KEY,
+        account_id TEXT,
         customer_id TEXT UNIQUE,
         subscription_id TEXT UNIQUE,
         status TEXT,
@@ -82,7 +113,8 @@ export class ControlPlaneStore {
         status_changed_at TEXT,
         stripe_event_created INTEGER,
         updated_at TEXT NOT NULL,
-        FOREIGN KEY(device_id) REFERENCES devices(id) ON DELETE CASCADE
+        FOREIGN KEY(device_id) REFERENCES devices(id) ON DELETE CASCADE,
+        FOREIGN KEY(account_id) REFERENCES accounts(id) ON DELETE CASCADE
       );
       CREATE TABLE IF NOT EXISTS billing_events (
         event_id TEXT PRIMARY KEY,
@@ -99,11 +131,37 @@ export class ControlPlaneStore {
         PRIMARY KEY(device_id, period),
         FOREIGN KEY(device_id) REFERENCES devices(id) ON DELETE CASCADE
       );
+      CREATE TABLE IF NOT EXISTS auth_attempts (
+        id TEXT PRIMARY KEY,
+        secret_hash BLOB NOT NULL,
+        state_hash BLOB NOT NULL UNIQUE,
+        device_id TEXT NOT NULL,
+        device_token_hash BLOB NOT NULL,
+        label TEXT NOT NULL,
+        code_verifier TEXT NOT NULL,
+        terms_version TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        completed_at TEXT,
+        account_id TEXT,
+        error TEXT,
+        FOREIGN KEY(account_id) REFERENCES accounts(id) ON DELETE SET NULL
+      );
     `);
+    const deviceColumns = new Set((this.db.prepare("PRAGMA table_info(devices)").all() as Array<{ name: string }>).map((column) => column.name));
+    if (!deviceColumns.has("account_id")) this.db.exec("ALTER TABLE devices ADD COLUMN account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL");
     const billingColumns = new Set((this.db.prepare("PRAGMA table_info(billing_accounts)").all() as Array<{ name: string }>).map((column) => column.name));
+    if (!billingColumns.has("account_id")) this.db.exec("ALTER TABLE billing_accounts ADD COLUMN account_id TEXT REFERENCES accounts(id) ON DELETE CASCADE");
     if (!billingColumns.has("status_changed_at")) this.db.exec("ALTER TABLE billing_accounts ADD COLUMN status_changed_at TEXT");
     if (!billingColumns.has("stripe_event_created")) this.db.exec("ALTER TABLE billing_accounts ADD COLUMN stripe_event_created INTEGER");
+    const accountColumns = new Set((this.db.prepare("PRAGMA table_info(accounts)").all() as Array<{ name: string }>).map((column) => column.name));
+    if (!accountColumns.has("terms_version")) this.db.exec("ALTER TABLE accounts ADD COLUMN terms_version TEXT");
+    if (!accountColumns.has("terms_accepted_at")) this.db.exec("ALTER TABLE accounts ADD COLUMN terms_accepted_at TEXT");
+    const authColumns = new Set((this.db.prepare("PRAGMA table_info(auth_attempts)").all() as Array<{ name: string }>).map((column) => column.name));
+    if (!authColumns.has("terms_version")) this.db.exec("ALTER TABLE auth_attempts ADD COLUMN terms_version TEXT NOT NULL DEFAULT '2026-07-16'");
+    this.db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_billing_account ON billing_accounts(account_id) WHERE account_id IS NOT NULL");
     this.db.exec("UPDATE billing_accounts SET status_changed_at = updated_at WHERE status_changed_at IS NULL");
+    this.db.exec("DELETE FROM auth_attempts WHERE datetime(expires_at) < datetime('now', '-1 day')");
   }
 
   private database() {
@@ -135,11 +193,116 @@ export class ControlPlaneStore {
   }
 
   getDevice(id: string): ManagedDevice | undefined {
-    const row = this.database().prepare("SELECT id, label, enabled, created_at, last_seen_at FROM devices WHERE id = ?").get(id) as Record<string, unknown> | undefined;
+    const row = this.database().prepare("SELECT id, label, account_id, enabled, created_at, last_seen_at FROM devices WHERE id = ?").get(id) as Record<string, unknown> | undefined;
     return row?.id ? {
-      id: String(row.id), label: String(row.label), enabled: Boolean(row.enabled), createdAt: String(row.created_at),
+      id: String(row.id), label: String(row.label), ...(row.account_id ? { accountId: String(row.account_id) } : {}),
+      enabled: Boolean(row.enabled), createdAt: String(row.created_at),
       ...(row.last_seen_at ? { lastSeenAt: String(row.last_seen_at) } : {})
     } : undefined;
+  }
+
+  getAccountForDevice(deviceId: string): ManagedAccount | undefined {
+    const row = this.database().prepare(`
+      SELECT a.* FROM accounts a JOIN devices d ON d.account_id = a.id WHERE d.id = ?
+    `).get(deviceId) as Record<string, unknown> | undefined;
+    return row?.id ? this.accountFromRow(row) : undefined;
+  }
+
+  getAccount(accountId: string): ManagedAccount | undefined {
+    const row = this.database().prepare("SELECT * FROM accounts WHERE id = ?").get(accountId) as Record<string, unknown> | undefined;
+    return row?.id ? this.accountFromRow(row) : undefined;
+  }
+
+  getActiveDeviceForAccount(accountId: string) {
+    const row = this.database().prepare("SELECT id FROM devices WHERE account_id = ? AND enabled = 1 ORDER BY last_seen_at DESC, created_at DESC LIMIT 1")
+      .get(accountId) as { id?: string } | undefined;
+    return row?.id ? String(row.id) : undefined;
+  }
+
+  createAuthAttempt(input: { deviceId: string; deviceToken: string; label: string; state: string; codeVerifier: string; termsVersion?: string; ttlMinutes?: number }) {
+    const id = randomUUID();
+    const secret = randomBytes(32).toString("base64url");
+    const createdAt = new Date();
+    const expiresAt = new Date(createdAt.getTime() + (input.ttlMinutes ?? 10) * 60_000);
+    this.database().prepare(`
+      INSERT INTO auth_attempts(id, secret_hash, state_hash, device_id, device_token_hash, label, code_verifier, terms_version, created_at, expires_at)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, tokenHash(secret), tokenHash(input.state), input.deviceId, tokenHash(input.deviceToken), input.label, input.codeVerifier, input.termsVersion ?? "2026-07-16", createdAt.toISOString(), expiresAt.toISOString());
+    return { id, secret, expiresAt: expiresAt.toISOString() };
+  }
+
+  getPendingAuthAttempt(state: string) {
+    const row = this.database().prepare("SELECT id, code_verifier, expires_at, completed_at, error FROM auth_attempts WHERE state_hash = ?")
+      .get(tokenHash(state)) as Record<string, unknown> | undefined;
+    if (!row?.id || row.completed_at || row.error || new Date(String(row.expires_at)) <= new Date()) return undefined;
+    return { id: String(row.id), codeVerifier: String(row.code_verifier) };
+  }
+
+  failAuthAttempt(state: string, error: string) {
+    this.database().prepare("UPDATE auth_attempts SET error = ? WHERE state_hash = ? AND completed_at IS NULL")
+      .run(error.slice(0, 300), tokenHash(state));
+  }
+
+  completeAuthAttempt(state: string, identity: { subject: string; email: string; name: string; picture?: string }) {
+    const attempt = this.database().prepare("SELECT * FROM auth_attempts WHERE state_hash = ?").get(tokenHash(state)) as Record<string, unknown> | undefined;
+    if (!attempt?.id || attempt.completed_at || attempt.error || new Date(String(attempt.expires_at)) <= new Date()) {
+      throw Object.assign(new Error("This sign-in attempt has expired. Return to DialDo and try again."), { statusCode: 410 });
+    }
+    const now = new Date().toISOString();
+    this.database().exec("BEGIN IMMEDIATE");
+    try {
+      let accountRow = this.database().prepare("SELECT * FROM accounts WHERE google_subject = ?").get(identity.subject) as Record<string, unknown> | undefined;
+      const accountId = accountRow?.id ? String(accountRow.id) : randomUUID();
+      if (accountRow?.id) {
+        this.database().prepare("UPDATE accounts SET email = ?, name = ?, picture = ?, terms_version = ?, terms_accepted_at = ?, updated_at = ? WHERE id = ?")
+          .run(identity.email, identity.name, identity.picture ?? null, String(attempt.terms_version), now, now, accountId);
+      } else {
+        this.database().prepare("INSERT INTO accounts(id, google_subject, email, name, picture, terms_version, terms_accepted_at, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(accountId, identity.subject, identity.email, identity.name, identity.picture ?? null, String(attempt.terms_version), now, now, now);
+      }
+      const deviceId = String(attempt.device_id);
+      const existingDevice = this.database().prepare("SELECT token_hash, account_id FROM devices WHERE id = ?").get(deviceId) as { token_hash?: Uint8Array; account_id?: string } | undefined;
+      const attemptedHash = Buffer.from(attempt.device_token_hash as Uint8Array);
+      if (existingDevice?.token_hash) {
+        const storedHash = Buffer.from(existingDevice.token_hash);
+        if (storedHash.length !== attemptedHash.length || !timingSafeEqual(storedHash, attemptedHash)) throw new Error("This Mac installation identity does not match.");
+        if (existingDevice.account_id && existingDevice.account_id !== accountId) throw new Error("This Mac is already connected to another DialDo account.");
+        this.database().prepare("UPDATE devices SET label = ?, account_id = ?, enabled = 1 WHERE id = ?").run(String(attempt.label), accountId, deviceId);
+      } else {
+        this.database().prepare("INSERT INTO devices(id, label, token_hash, account_id, enabled, created_at) VALUES(?, ?, ?, ?, 1, ?)")
+          .run(deviceId, String(attempt.label), attemptedHash, accountId, now);
+      }
+      this.database().prepare("UPDATE devices SET enabled = CASE WHEN id = ? THEN 1 ELSE 0 END WHERE account_id = ?").run(deviceId, accountId);
+      const currentNumber = this.getNumberForDevice(deviceId);
+      if (!currentNumber) {
+        const previousNumber = this.database().prepare(`
+          SELECT p.phone_number FROM phone_numbers p JOIN devices d ON d.id = p.device_id
+          WHERE d.account_id = ? ORDER BY d.last_seen_at DESC, d.created_at DESC LIMIT 1
+        `).get(accountId) as { phone_number?: string } | undefined;
+        if (previousNumber?.phone_number) this.database().prepare("UPDATE phone_numbers SET device_id = ? WHERE phone_number = ?").run(deviceId, previousNumber.phone_number);
+      }
+      const accountBilling = this.database().prepare("SELECT device_id FROM billing_accounts WHERE account_id = ?").get(accountId) as { device_id?: string } | undefined;
+      if (!accountBilling?.device_id) this.database().prepare("UPDATE billing_accounts SET account_id = ? WHERE device_id = ? AND account_id IS NULL").run(accountId, deviceId);
+      this.database().prepare("UPDATE auth_attempts SET completed_at = ?, account_id = ? WHERE id = ?").run(now, accountId, String(attempt.id));
+      this.database().exec("COMMIT");
+      accountRow = this.database().prepare("SELECT * FROM accounts WHERE id = ?").get(accountId) as Record<string, unknown>;
+      return this.accountFromRow(accountRow);
+    } catch (error) {
+      this.database().exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  getAuthAttemptStatus(id: string, secret: string): AuthAttemptStatus | undefined {
+    const row = this.database().prepare("SELECT secret_hash, expires_at, completed_at, account_id, error FROM auth_attempts WHERE id = ?")
+      .get(id) as Record<string, unknown> | undefined;
+    if (!row?.secret_hash) return undefined;
+    const expected = Buffer.from(row.secret_hash as Uint8Array); const actual = tokenHash(secret);
+    if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return undefined;
+    if (row.error) return { status: "failed", error: String(row.error) };
+    if (row.completed_at && row.account_id) return { status: "complete", account: this.getAccount(String(row.account_id)) };
+    if (new Date(String(row.expires_at)) <= new Date()) return { status: "expired", error: "Sign-in expired. Try again." };
+    return { status: "pending" };
   }
 
   touch(id: string) {
@@ -170,7 +333,10 @@ export class ControlPlaneStore {
   }
 
   getBillingAccount(deviceId: string): BillingAccount | undefined {
-    const row = this.database().prepare("SELECT * FROM billing_accounts WHERE device_id = ?").get(deviceId) as Record<string, unknown> | undefined;
+    const accountId = this.getDevice(deviceId)?.accountId;
+    const row = accountId
+      ? this.database().prepare("SELECT * FROM billing_accounts WHERE account_id = ? OR device_id = ? ORDER BY CASE WHEN account_id = ? THEN 0 ELSE 1 END LIMIT 1").get(accountId, deviceId, accountId) as Record<string, unknown> | undefined
+      : this.database().prepare("SELECT * FROM billing_accounts WHERE device_id = ?").get(deviceId) as Record<string, unknown> | undefined;
     return row?.device_id ? this.billingAccountFromRow(row) : undefined;
   }
 
@@ -189,6 +355,8 @@ export class ControlPlaneStore {
   upsertBillingAccount(input: Omit<BillingAccount, "updatedAt">) {
     const updatedAt = new Date().toISOString();
     const existing = this.getBillingAccount(input.deviceId);
+    const targetDeviceId = existing?.deviceId ?? input.deviceId;
+    const accountId = input.accountId ?? existing?.accountId ?? this.getDevice(input.deviceId)?.accountId;
     const sameSubscription = Boolean(existing?.subscriptionId && input.subscriptionId && existing.subscriptionId === input.subscriptionId);
     const incomingEvent = input.stripeEventCreated;
     const existingEvent = existing?.stripeEventCreated;
@@ -199,9 +367,10 @@ export class ControlPlaneStore {
     const sameState = Boolean(existing && sameSubscription && (input.status ?? existing.status) === existing.status);
     const statusChangedAt = sameState ? (existing?.statusChangedAt ?? existing?.updatedAt ?? updatedAt) : (input.statusChangedAt ?? updatedAt);
     this.database().prepare(`
-      INSERT INTO billing_accounts(device_id, customer_id, subscription_id, status, current_period_end, cancel_at_period_end, email, status_changed_at, stripe_event_created, updated_at)
-      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO billing_accounts(device_id, account_id, customer_id, subscription_id, status, current_period_end, cancel_at_period_end, email, status_changed_at, stripe_event_created, updated_at)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(device_id) DO UPDATE SET
+        account_id = COALESCE(excluded.account_id, billing_accounts.account_id),
         customer_id = COALESCE(excluded.customer_id, billing_accounts.customer_id),
         subscription_id = COALESCE(excluded.subscription_id, billing_accounts.subscription_id),
         status = COALESCE(excluded.status, billing_accounts.status),
@@ -211,7 +380,7 @@ export class ControlPlaneStore {
         status_changed_at = excluded.status_changed_at,
         stripe_event_created = COALESCE(excluded.stripe_event_created, billing_accounts.stripe_event_created),
         updated_at = excluded.updated_at
-    `).run(input.deviceId, input.customerId ?? null, input.subscriptionId ?? null, input.status ?? null, input.currentPeriodEnd ?? null, input.cancelAtPeriodEnd ? 1 : 0, input.email ?? null, statusChangedAt, input.stripeEventCreated ?? null, updatedAt);
+    `).run(targetDeviceId, accountId ?? null, input.customerId ?? null, input.subscriptionId ?? null, input.status ?? null, input.currentPeriodEnd ?? null, input.cancelAtPeriodEnd ? 1 : 0, input.email ?? null, statusChangedAt, input.stripeEventCreated ?? null, updatedAt);
     return this.getBillingAccount(input.deviceId)!;
   }
 
@@ -226,6 +395,7 @@ export class ControlPlaneStore {
   }
 
   getMonthlyUsage(deviceId: string, period = new Date().toISOString().slice(0, 7)): MonthlyUsage {
+    deviceId = this.usageOwner(deviceId);
     const row = this.database().prepare("SELECT period, ai_requests, sms_messages, call_seconds FROM monthly_usage WHERE device_id = ? AND period = ?")
       .get(deviceId, period) as Record<string, unknown> | undefined;
     return {
@@ -237,6 +407,7 @@ export class ControlPlaneStore {
   }
 
   incrementMonthlyUsage(deviceId: string, field: "ai_requests" | "sms_messages" | "call_seconds", amount = 1, period = new Date().toISOString().slice(0, 7)) {
+    deviceId = this.usageOwner(deviceId);
     if (!Number.isFinite(amount) || amount < 0) throw new Error("Usage amount must be non-negative.");
     const now = new Date().toISOString();
     this.database().prepare(`
@@ -249,6 +420,7 @@ export class ControlPlaneStore {
   private billingAccountFromRow(row: Record<string, unknown>): BillingAccount {
     return {
       deviceId: String(row.device_id),
+      ...(row.account_id ? { accountId: String(row.account_id) } : {}),
       ...(row.customer_id ? { customerId: String(row.customer_id) } : {}),
       ...(row.subscription_id ? { subscriptionId: String(row.subscription_id) } : {}),
       ...(row.status ? { status: String(row.status) } : {}),
@@ -258,6 +430,25 @@ export class ControlPlaneStore {
       ...(row.status_changed_at ? { statusChangedAt: String(row.status_changed_at) } : {}),
       ...(row.stripe_event_created !== null && row.stripe_event_created !== undefined ? { stripeEventCreated: Number(row.stripe_event_created) } : {}),
       updatedAt: String(row.updated_at)
+    };
+  }
+
+  private usageOwner(deviceId: string) {
+    const row = this.database().prepare(`
+      SELECT COALESCE(
+        (SELECT owner.id FROM devices owner WHERE owner.account_id = current.account_id ORDER BY owner.created_at ASC LIMIT 1),
+        current.id
+      ) AS id
+      FROM devices current WHERE current.id = ?
+    `).get(deviceId) as { id?: string } | undefined;
+    return row?.id ? String(row.id) : deviceId;
+  }
+
+  private accountFromRow(row: Record<string, unknown>): ManagedAccount {
+    return {
+      id: String(row.id), email: String(row.email), name: String(row.name),
+      ...(row.picture ? { picture: String(row.picture) } : {}),
+      createdAt: String(row.created_at), updatedAt: String(row.updated_at)
     };
   }
 

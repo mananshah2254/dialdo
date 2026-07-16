@@ -1,18 +1,20 @@
 {
   "name": "dialdo",
-  "version": "0.1.6",
+  "version": "0.2.0",
   "private": true,
   "description": "A local-first voice agent that turns phone calls into secure computer actions.",
   "author": "DialDo",
-  "engines": { "node": ">=22.12.0" },
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "type": "module",
   "main": "dist/desktop.js",
   "scripts": {
-    "dev": "npm run build && electron dist/desktop.js",
+    "dev": "npm run build && electron .",
     "dev:mac": "PORT=8790 npm run dev",
     "dev:server": "NODE_OPTIONS=--experimental-sqlite tsx watch src/server.ts",
     "build": "tsc",
-    "start": "electron dist/desktop.js",
+    "start": "electron .",
     "start:server": "node --experimental-sqlite dist/server.js",
     "dev:control-plane": "NODE_OPTIONS=--experimental-sqlite tsx watch src/control-plane.ts",
     "start:control-plane": "node --experimental-sqlite dist/control-plane.js",
@@ -35,6 +37,7 @@
     "dotenv": "^16.6.1",
     "exceljs": "^4.4.0",
     "express": "^5.1.0",
+    "google-auth-library": "^10.9.0",
     "pdf-parse": "^2.4.5",
     "pino": "^9.7.0",
     "playwright-core": "^1.55.0",
@@ -78,10 +81,22 @@
       "node_modules/**/*"
     ],
     "extraResources": [
-      { "from": "workflows.json", "to": "workflows.json" },
-      { "from": "build/icon.png", "to": "assets/appIcon.png" },
-      { "from": "build/trayTemplate.png", "to": "assets/trayTemplate.png" },
-      { "from": "vendor/cloudflared", "to": "cloudflared" }
+      {
+        "from": "workflows.json",
+        "to": "workflows.json"
+      },
+      {
+        "from": "build/icon.png",
+        "to": "assets/appIcon.png"
+      },
+      {
+        "from": "build/trayTemplate.png",
+        "to": "assets/trayTemplate.png"
+      },
+      {
+        "from": "vendor/cloudflared",
+        "to": "cloudflared"
+      }
     ],
     "mac": {
       "category": "public.app-category.productivity",
@@ -97,14 +112,26 @@
         "NSAppBundlesUsageDescription": "DialDo accesses an application bundle only when the user explicitly asks it to install or update that application.",
         "NSScreenCaptureUsageDescription": "DialDo captures the screen only for requested visual tasks and render-status checks."
       },
-      "target": ["dmg", "zip"]
+      "target": [
+        "dmg",
+        "zip"
+      ]
     },
     "dmg": {
       "title": "DialDo ${version}",
       "iconSize": 104,
       "contents": [
-        { "x": 150, "y": 180, "type": "file" },
-        { "x": 430, "y": 180, "type": "link", "path": "/Applications" }
+        {
+          "x": 150,
+          "y": 180,
+          "type": "file"
+        },
+        {
+          "x": 430,
+          "y": 180,
+          "type": "link",
+          "path": "/Applications"
+        }
       ]
     },
     "artifactName": "DialDo-${version}-${arch}.${ext}"

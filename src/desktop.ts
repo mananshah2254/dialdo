@@ -307,8 +307,14 @@ function createWindow(port: number) {
 }
 
 function createTray() {
-  const iconPath = app.isPackaged ? path.join(process.resourcesPath, "assets", "trayTemplate.png") : path.join(app.getAppPath(), "build", "trayTemplate.png");
-  const source = nativeImage.createFromPath(iconPath);
+  const candidates = app.isPackaged
+    ? [path.join(process.resourcesPath, "assets", "trayTemplate.png"), path.join(process.resourcesPath, "assets", "appIcon.png")]
+    : [path.join(app.getAppPath(), "build", "trayTemplate.png"), path.join(app.getAppPath(), "build", "icon.png")];
+  let source = nativeImage.createEmpty();
+  for (const candidate of candidates) {
+    source = nativeImage.createFromPath(candidate);
+    if (!source.isEmpty()) break;
+  }
   if (source.isEmpty()) throw new Error("The DialDo menu-bar icon could not be loaded.");
   const icon = source.resize({ width: 18, height: 18, quality: "best" }); icon.setTemplateImage(true); tray = new Tray(icon);
   const refreshMenu = () => tray?.setContextMenu(Menu.buildFromTemplate([

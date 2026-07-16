@@ -1,3 +1,4 @@
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
@@ -107,6 +108,7 @@ describe("dedicated phone onboarding", () => {
       const url = String(input);
       if (!url.startsWith("https://voice.example.com/")) return actualFetch(input, init);
       remoteCalls.push({ url, headers: new Headers(init?.headers), body: String(init?.body ?? "") });
+      if (url.endsWith("/v1/device")) return new Response(JSON.stringify({ error: "Invalid device credential." }), { status: 401, headers: { "content-type": "application/json" } });
       if (url.endsWith("/v1/enroll")) return new Response(JSON.stringify({ deviceId, enrolled: true }), { status: 201, headers: { "content-type": "application/json" } });
       return new Response(JSON.stringify({ phoneNumber: "+13125550222", purchased: true, existing: false }), { status: 201, headers: { "content-type": "application/json" } });
     });
@@ -127,10 +129,46 @@ describe("dedicated phone onboarding", () => {
       });
       expect(response.status).toBe(201); expect(await response.json()).toMatchObject({ phoneNumber: "+13125550222", purchased: true });
       expect(created.store.getUser("managed-user")?.phoneNumber).toBe("+13125550222");
-      expect(remoteCalls).toHaveLength(2);
-      expect(remoteCalls[0]?.headers.get("x-enrollment-code")).toBe("one-time-invite");
-      expect(remoteCalls[1]?.headers.get("authorization")).toBe(`Bearer ${deviceId}.${deviceToken}`);
+      expect(remoteCalls).toHaveLength(3);
+      expect(remoteCalls[1]?.headers.get("x-enrollment-code")).toBe("one-time-invite");
+      expect(remoteCalls[2]?.headers.get("authorization")).toBe(`Bearer ${deviceId}.${deviceToken}`);
       expect(remoteCalls.map((call) => call.body).join(" ")).not.toContain("sk-");
+    } finally {
+      await new Promise<void>((resolve) => created.server.close(() => resolve())); created.store.close();
+    }
+  });
+
+  it("claims a number for a Google-paired Mac without asking for an invitation code", async () => {
+    const dataDir = await mkdtemp(path.join(os.tmpdir(), "dialdo-google-user-data-")); folders.push(dataDir);
+    const workspace = await mkdtemp(path.join(os.tmpdir(), "dialdo-google-user-workspace-")); folders.push(workspace);
+    const deviceId = randomUUID(); const deviceToken = randomBytes(32).toString("hex"); const actualFetch = globalThis.fetch;
+    const remoteCalls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (!url.startsWith("https://voice.example.com/")) return actualFetch(input, init);
+      remoteCalls.push(url);
+      if (url.endsWith("/v1/device")) return new Response(JSON.stringify({ device: { id: deviceId }, account: { email: "owner@example.com" } }), { status: 200, headers: { "content-type": "application/json" } });
+      if (url.endsWith("/v1/claim-number")) return new Response(JSON.stringify({ phoneNumber: "+13125550444", purchased: false, existing: true }), { status: 200, headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify({ error: "Unexpected request" }), { status: 500, headers: { "content-type": "application/json" } });
+    });
+    const runtime = {
+      state: () => ({ phoneMode: "managed" }), saveSettings: async () => undefined, chooseDirectory: async () => undefined,
+      setLaunchAtLogin: () => undefined, restart: () => undefined,
+      managedConfiguration: () => ({ controlPlaneUrl: "https://voice.example.com", deviceId, deviceToken })
+    };
+    const created = await createApp({ ...config, dataDir, phoneMode: "managed", controlPlane: { url: undefined, deviceId: undefined, deviceToken: undefined } }, runtime);
+    await new Promise<void>((resolve) => created.server.listen(0, "127.0.0.1", resolve)); const port = (created.server.address() as AddressInfo).port;
+    try {
+      const response = await actualFetch(`http://127.0.0.1:${port}/api/users/quick-onboard`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+          id: "owner", name: "Owner", workspaceRoot: workspace, allowedCallers: ["+13125550101"], pin: "2468",
+          notifyChannel: "sms", notifyTo: "+13125550101", model: "gpt-5.4-nano", areaCode: 312,
+          confirmPurchase: true, enrollmentCode: "", requestId: randomUUID()
+        })
+      });
+      expect(response.status).toBe(201);
+      expect(await response.json()).toMatchObject({ phoneNumber: "+13125550444", existing: true });
+      expect(remoteCalls).toEqual(["https://voice.example.com/v1/device", "https://voice.example.com/v1/claim-number"]);
     } finally {
       await new Promise<void>((resolve) => created.server.close(() => resolve())); created.store.close();
     }

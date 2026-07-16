@@ -89,4 +89,32 @@ describe("managed control plane", () => {
       await new Promise<void>((resolve) => created.server.close(() => resolve())); created.store.close();
     }
   });
+
+  it("starts a PKCE-protected Google account sign-in for an unpaired Mac", async () => {
+    directory = await mkdtemp(path.join(os.tmpdir(), "dialdo-gateway-google-auth-test-"));
+    const created = await createControlPlane({
+      PORT: 8080, CONTROL_PLANE_PUBLIC_URL: "https://voice.example.com", CONTROL_PLANE_DATA_DIR: directory, BILLING_ENABLED: "false",
+      CONTROL_PLANE_ENROLLMENT_CODE: "correct-installation-code", CONTROL_PLANE_AI_RPM: 10, CONTROL_PLANE_MAX_CALL_SECONDS: 300,
+      GOOGLE_AUTH_CLIENT_ID: "test.apps.googleusercontent.com", GOOGLE_AUTH_CLIENT_SECRET: "test-google-secret",
+      TWILIO_ACCOUNT_SID: `AC${"a".repeat(32)}`, TWILIO_AUTH_TOKEN: "a".repeat(32), OPENAI_API_KEY: "sk-test"
+    });
+    await new Promise<void>((resolve) => created.server.listen(0, "127.0.0.1", resolve));
+    const port = (created.server.address() as AddressInfo).port; const origin = `http://127.0.0.1:${port}`;
+    try {
+      const started = await fetch(`${origin}/v1/auth/google/start`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ deviceId: randomUUID(), deviceToken: randomBytes(32).toString("hex"), label: "New Mac", acceptTerms: true })
+      });
+      expect(started.status).toBe(201);
+      const attempt = await started.json() as { attemptId: string; secret: string; url: string };
+      expect(new URL(attempt.url).searchParams.get("redirect_uri")).toBe("https://voice.example.com/v1/auth/google/callback");
+      const status = await fetch(`${origin}/v1/auth/google/status`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ attemptId: attempt.attemptId, secret: attempt.secret })
+      });
+      expect(await status.json()).toEqual({ status: "pending" });
+    } finally {
+      await new Promise<void>((resolve) => created.server.close(() => resolve())); created.store.close();
+    }
+  });
 });

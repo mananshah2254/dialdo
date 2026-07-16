@@ -108,4 +108,41 @@ describe("managed control-plane store", () => {
     });
     store.close();
   });
+
+  it("pairs a verified Google account to a Mac without storing the raw device token", async () => {
+    directory = await mkdtemp(path.join(os.tmpdir(), "dialdo-control-plane-account-"));
+    const store = new ControlPlaneStore(directory); await store.load();
+    const deviceId = randomUUID(); const deviceToken = randomBytes(32).toString("hex"); const state = randomBytes(32).toString("base64url");
+    const attempt = store.createAuthAttempt({ deviceId, deviceToken, label: "Account Mac", state, codeVerifier: "verifier" });
+    expect(store.getAuthAttemptStatus(attempt.id, attempt.secret)).toEqual({ status: "pending" });
+    const account = store.completeAuthAttempt(state, { subject: "google-user-1", email: "owner@example.com", name: "Owner" });
+    expect(store.getAuthAttemptStatus(attempt.id, attempt.secret)).toMatchObject({ status: "complete", account: { id: account.id, email: "owner@example.com" } });
+    expect(store.authenticate(`${deviceId}.${deviceToken}`)).toBe(deviceId);
+    expect(store.getAccountForDevice(deviceId)).toMatchObject({ id: account.id, name: "Owner" });
+    expect(store.getAuthAttemptStatus(attempt.id, randomBytes(32).toString("base64url"))).toBeUndefined();
+    store.close();
+  });
+
+  it("moves the account number, subscription, and usage to a replacement Mac", async () => {
+    directory = await mkdtemp(path.join(os.tmpdir(), "dialdo-control-plane-account-transfer-"));
+    const store = new ControlPlaneStore(directory); await store.load();
+    const oldId = randomUUID(); const oldToken = randomBytes(32).toString("hex"); const firstState = randomBytes(32).toString("base64url");
+    store.createAuthAttempt({ deviceId: oldId, deviceToken: oldToken, label: "Old Mac", state: firstState, codeVerifier: "first" });
+    const account = store.completeAuthAttempt(firstState, { subject: "google-user-transfer", email: "owner@example.com", name: "Owner" });
+    store.assignNumber({ phoneNumber: "+13125550333", twilioSid: "PN-transfer", deviceId: oldId, routeToken: randomBytes(32).toString("hex") });
+    store.upsertBillingAccount({ deviceId: oldId, accountId: account.id, customerId: "cus_transfer", subscriptionId: "sub_transfer", status: "active", cancelAtPeriodEnd: false });
+    store.incrementMonthlyUsage(oldId, "ai_requests", 7, "2026-08");
+
+    const newId = randomUUID(); const newToken = randomBytes(32).toString("hex"); const secondState = randomBytes(32).toString("base64url");
+    store.createAuthAttempt({ deviceId: newId, deviceToken: newToken, label: "New Mac", state: secondState, codeVerifier: "second" });
+    store.completeAuthAttempt(secondState, { subject: "google-user-transfer", email: "new-address@example.com", name: "Owner Updated" });
+
+    expect(store.authenticate(`${oldId}.${oldToken}`)).toBeUndefined();
+    expect(store.authenticate(`${newId}.${newToken}`)).toBe(newId);
+    expect(store.getNumberForDevice(oldId)).toBeUndefined();
+    expect(store.getNumberForDevice(newId)?.phoneNumber).toBe("+13125550333");
+    expect(store.getBillingAccount(newId)).toMatchObject({ accountId: account.id, customerId: "cus_transfer", subscriptionId: "sub_transfer", status: "active" });
+    expect(store.getMonthlyUsage(newId, "2026-08").aiRequests).toBe(7);
+    store.close();
+  });
 });

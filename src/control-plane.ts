@@ -6,8 +6,9 @@ import express from "express";
 import twilio from "twilio";
 import { WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
+import { completeGoogleSignIn, createGoogleSignIn, type GoogleAccountAuthConfig } from "./account-auth.js";
 import { ControlPlaneStore } from "./control-plane-store.js";
-import { billingEntitlement, billingStatus, checkoutBillingAccount, createCheckoutSession, createPortalSession, hasManageableSubscription, subscriptionPeriodEnd, verifyStripeWebhook, type BillingConfig } from "./billing.js";
+import { billingEntitlement, billingStatus, checkoutBillingAccount, createCheckoutSession, createPortalSession, hasManageableSubscription, linkStripeCustomerToAccount, subscriptionPeriodEnd, verifyStripeWebhook, type BillingConfig } from "./billing.js";
 import { logger } from "./logger.js";
 
 const environmentSchema = z.object({
@@ -28,6 +29,9 @@ const environmentSchema = z.object({
   STRIPE_SECRET_KEY: z.string().startsWith("sk_").optional(),
   STRIPE_PRICE_ID: z.string().startsWith("price_").optional(),
   STRIPE_WEBHOOK_SECRET: z.string().startsWith("whsec_").optional(),
+  GOOGLE_AUTH_CLIENT_ID: z.string().endsWith(".apps.googleusercontent.com").optional(),
+  GOOGLE_AUTH_CLIENT_SECRET: z.string().min(8).optional(),
+  GOOGLE_AUTH_REDIRECT_URI: z.string().url().optional(),
   TWILIO_ACCOUNT_SID: z.string().startsWith("AC"),
   TWILIO_AUTH_TOKEN: z.string().min(16),
   TWILIO_WEBHOOK_AUTH_TOKEN: z.string().min(16).optional(),
@@ -59,12 +63,18 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     stripeSecretKey: options.STRIPE_SECRET_KEY, stripePriceId: options.STRIPE_PRICE_ID,
     stripeWebhookSecret: options.STRIPE_WEBHOOK_SECRET, publicUrl
   };
+  const googleAuth: GoogleAccountAuthConfig = {
+    clientId: options.GOOGLE_AUTH_CLIENT_ID,
+    clientSecret: options.GOOGLE_AUTH_CLIENT_SECRET,
+    redirectUri: options.GOOGLE_AUTH_REDIRECT_URI ?? `${publicUrl}/v1/auth/google/callback`
+  };
   const client = twilio(options.TWILIO_ACCOUNT_SID, options.TWILIO_AUTH_TOKEN);
   const app = express(); const server = createServer(app);
   const devices = new Map<string, WebSocket>(); const calls = new Map<string, CallConnection>();
   const requestTimes = new Map<string, number[]>();
   const messageTimes = new Map<string, number[]>();
   const enrollmentFailures = new Map<string, number[]>();
+  const authStarts = new Map<string, number[]>();
   let claimQueue = Promise.resolve();
   const serializeClaim = <T>(work: () => Promise<T>) => {
     const result = claimQueue.then(work, work);
@@ -85,10 +95,11 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
   app.get("/health", (_req, res) => res.json({
     ok: true,
     billingConfigured: Boolean(billing.stripeSecretKey && billing.stripePriceId && billing.stripeWebhookSecret),
+    googleAuthConfigured: Boolean(googleAuth.clientId && googleAuth.clientSecret),
     ...(process.env.RAILWAY_GIT_COMMIT_SHA ? { revision: process.env.RAILWAY_GIT_COMMIT_SHA.slice(0, 7) } : {})
   }));
 
-  app.post("/v1/stripe/webhook", express.raw({ type: "application/json", limit: "1mb" }), (req, res) => {
+  app.post("/v1/stripe/webhook", express.raw({ type: "application/json", limit: "1mb" }), async (req, res) => {
     if (!Buffer.isBuffer(req.body) || !verifyStripeWebhook(req.body, req.header("stripe-signature"), billing.stripeWebhookSecret)) return res.status(400).send("Invalid webhook signature");
     try {
       const event = JSON.parse(req.body.toString("utf8")) as { id?: string; type?: string; created?: number; data?: { object?: Record<string, unknown> } };
@@ -96,19 +107,32 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
       if (store.hasBillingEvent(event.id)) return res.json({ received: true, duplicate: true });
       const object = event.data.object;
       if (event.type === "checkout.session.completed") {
-        const deviceId = String(object.client_reference_id ?? (object.metadata as Record<string, unknown> | undefined)?.deviceId ?? "");
+        const metadata = object.metadata as Record<string, unknown> | undefined;
+        const accountId = String(metadata?.accountId ?? "");
+        const metadataDevice = String(metadata?.deviceId ?? object.client_reference_id ?? "");
+        const deviceId = (accountId && store.getActiveDeviceForAccount(accountId)) || metadataDevice;
+        const customerId = typeof object.customer === "string" ? object.customer : undefined;
+        const resolvedAccountId = accountId || store.getDevice(deviceId)?.accountId;
         if (store.getDevice(deviceId)) store.upsertBillingAccount(checkoutBillingAccount(store.getBillingAccount(deviceId), {
-          deviceId, customerId: typeof object.customer === "string" ? object.customer : undefined,
+          deviceId, accountId: resolvedAccountId,
+          customerId,
           subscriptionId: typeof object.subscription === "string" ? object.subscription : undefined,
           email: String((object.customer_details as Record<string, unknown> | undefined)?.email ?? "") || undefined
         }));
+        if (customerId && resolvedAccountId) await linkStripeCustomerToAccount(billing, customerId, resolvedAccountId);
       } else if (event.type.startsWith("customer.subscription.")) {
         const customerId = typeof object.customer === "string" ? object.customer : undefined;
         const subscriptionId = typeof object.id === "string" ? object.id : undefined;
-        const metadataDevice = String((object.metadata as Record<string, unknown> | undefined)?.deviceId ?? "");
-        const deviceId = (metadataDevice && store.getDevice(metadataDevice) ? metadataDevice : store.findBillingAccount({ customerId, subscriptionId })?.deviceId) ?? "";
+        const metadata = object.metadata as Record<string, unknown> | undefined;
+        const accountId = String(metadata?.accountId ?? "");
+        const metadataDevice = String(metadata?.deviceId ?? "");
+        const existingBilling = store.findBillingAccount({ customerId, subscriptionId });
+        const deviceId = (accountId && store.getActiveDeviceForAccount(accountId))
+          || (existingBilling?.accountId && store.getActiveDeviceForAccount(existingBilling.accountId))
+          || (metadataDevice && store.getDevice(metadataDevice) ? metadataDevice : existingBilling?.deviceId) || "";
         if (deviceId) store.upsertBillingAccount({
-          deviceId, customerId, subscriptionId, status: event.type.endsWith(".deleted") ? "canceled" : String(object.status ?? "inactive"),
+          deviceId, accountId: accountId || existingBilling?.accountId || store.getDevice(deviceId)?.accountId,
+          customerId, subscriptionId, status: event.type.endsWith(".deleted") ? "canceled" : String(object.status ?? "inactive"),
           currentPeriodEnd: subscriptionPeriodEnd(object), cancelAtPeriodEnd: Boolean(object.cancel_at_period_end),
           stripeEventCreated: Number.isFinite(Number(event.created)) ? Number(event.created) : undefined
         });
@@ -123,6 +147,21 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
 
   app.get("/billing/success", (_req, res) => res.type("html").send("<!doctype html><meta charset=utf-8><title>DialDo activated</title><style>body{font:18px system-ui;background:#07100d;color:#eafff4;display:grid;place-items:center;min-height:100vh}main{max-width:560px;padding:40px;text-align:center}h1{color:#baff31}</style><main><h1>DialDo is activated</h1><p>Your subscription is ready. Return to the DialDo app and continue setup.</p></main>"));
   app.get("/billing/cancel", (_req, res) => res.type("html").send("<!doctype html><meta charset=utf-8><title>Checkout canceled</title><style>body{font:18px system-ui;background:#07100d;color:#eafff4;display:grid;place-items:center;min-height:100vh}main{max-width:560px;padding:40px;text-align:center}</style><main><h1>Checkout canceled</h1><p>No payment was made. Return to DialDo whenever you are ready.</p></main>"));
+  const legalPage = (title: string, sections: Array<[string, string]>) => `<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width"><title>${xmlEscape(title)} · DialDo</title><style>body{font:16px/1.65 system-ui;background:#f3f0e9;color:#181713;margin:0}main{max-width:760px;margin:50px auto;padding:42px;background:#fffdf8;border:1px solid #d8d2c7;border-radius:24px}h1{font-size:36px;margin:0 0 8px}h2{font-size:18px;margin:28px 0 7px}p{color:#5f594f}small{color:#81796d}a{color:#5b4cdd}@media(max-width:820px){main{margin:0;border:0;border-radius:0;padding:28px}}</style></head><body><main><small>Effective July 16, 2026</small><h1>${xmlEscape(title)}</h1>${sections.map(([heading, body]) => `<h2>${xmlEscape(heading)}</h2><p>${xmlEscape(body)}</p>`).join("")}<p><a href="/health">DialDo service status</a></p></main></body></html>`;
+  app.get("/privacy", (_req, res) => res.type("html").send(legalPage("Privacy Notice", [
+    ["What DialDo processes", "DialDo stores your verified Google account identifier, name, email, paired Mac identifiers, assigned phone number, subscription status, usage totals, and security/audit records. Google passwords and full payment-card details are never received by DialDo."],
+    ["Voice and AI data", "Phone audio is transmitted through Twilio and may be transcribed or processed by configured AI providers to understand and perform your request. Local files remain on the Mac unless a requested task requires sending content to an external service, email recipient, or AI model."],
+    ["Local computer access", "The Mac agent performs approved actions locally using permissions granted in macOS. DialDo cannot bypass Apple permission prompts, FileVault, a powered-off Mac, or a logged-out desktop session."],
+    ["Retention and providers", "Account, billing, number assignment, usage, and security records are retained while the service is active and as needed for fraud prevention, billing, and legal obligations. Twilio, Stripe, Google, OpenAI, Cloudflare, and Railway process limited data as service providers under their own policies."],
+    ["Your choices", "You can disconnect optional Google Workspace tools, cancel billing through Stripe, revoke Mac permissions, or stop using DialDo. Before unrestricted public launch, account export and deletion must be available through the service operator."]
+  ])));
+  app.get("/terms", (_req, res) => res.type("html").send(legalPage("Terms of Service", [
+    ["The service", "DialDo provides a voice-controlled Mac agent, one active paired Mac, and one personal phone number per DialDo Personal account. Availability depends on the Mac being powered on, awake, online, logged in, and granted the necessary Apple permissions."],
+    ["Pricing", "Launch access is free through August 15, 2026 in America/Chicago. The advertised plan is $4.99 per month afterward, plus any clearly disclosed taxes or provider limits. A card is charged only after the user separately completes Stripe Checkout."],
+    ["Acceptable use", "Do not use DialDo to access another person’s computer or accounts without permission, violate law, evade security controls, send abuse or spam, or perform safety-critical actions where an automation mistake could cause harm."],
+    ["Automation limitations", "Speech recognition, AI planning, browser automation, and computer control can misunderstand instructions or fail when interfaces, permissions, connectivity, or account sessions change. Review important results and keep backups."],
+    ["Account security", "You are responsible for protecting your Google account, allowed caller number, spoken PIN, Mac login, and any connected provider accounts. Signing into a replacement Mac moves the DialDo seat and number away from the previous Mac."]
+  ])));
 
   app.get("/public-artifacts/:name", async (req, res) => {
     if (!/^[a-f0-9]{64}\.(?:png|jpg|jpeg)$/.test(req.params.name)) return res.status(404).send("Not found");
@@ -194,6 +233,56 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
   app.use(express.urlencoded({ extended: false }));
   app.use(express.json({ limit: "256kb" }));
 
+  app.post("/v1/auth/google/start", (req, res, next) => {
+    try {
+      const source = req.header("cf-connecting-ip") || req.socket.remoteAddress || "unknown";
+      const now = Date.now(); const recent = (authStarts.get(source) ?? []).filter((time) => now - time < 60_000);
+      if (recent.length >= 10) return res.status(429).json({ error: "Too many sign-in attempts. Wait one minute and try again." });
+      recent.push(now); authStarts.set(source, recent);
+      const input = z.object({
+        deviceId: z.string().uuid(), deviceToken: z.string().min(32).max(256),
+        label: z.string().trim().min(1).max(100), acceptTerms: z.literal(true)
+      }).parse(req.body);
+      const state = randomBytes(32).toString("base64url");
+      const authorization = createGoogleSignIn(googleAuth, state);
+      const attempt = store.createAuthAttempt({ ...input, state, codeVerifier: authorization.verifier, termsVersion: "2026-07-16" });
+      return res.status(201).json({ attemptId: attempt.id, secret: attempt.secret, expiresAt: attempt.expiresAt, url: authorization.url });
+    } catch (error) { next(error); }
+  });
+
+  app.get("/v1/auth/google/callback", async (req, res) => {
+    const state = String(req.query.state ?? ""); const code = String(req.query.code ?? "");
+    const page = (title: string, message: string, success: boolean) => res.status(success ? 200 : 400).type("html").send(
+      `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>${xmlEscape(title)}</title><style>body{font:17px system-ui;background:#f3f0e9;color:#181713;display:grid;place-items:center;min-height:100vh;margin:0}main{max-width:520px;padding:42px;text-align:center;background:#fffdf8;border:1px solid #d8d2c7;border-radius:24px;box-shadow:12px 12px 0 ${success ? "#d7ff43" : "#ff5c35"}}h1{font-size:28px}p{line-height:1.55;color:#615b52}</style><main><h1>${xmlEscape(title)}</h1><p>${xmlEscape(message)}</p></main>`
+    );
+    if (!state || !code) {
+      if (state) store.failAuthAttempt(state, "Google sign-in was canceled.");
+      return page("Sign-in canceled", "Return to DialDo and try again.", false);
+    }
+    const attempt = store.getPendingAuthAttempt(state);
+    if (!attempt) return page("Sign-in expired", "Return to DialDo and start a new sign-in.", false);
+    try {
+      const identity = await completeGoogleSignIn(googleAuth, code, attempt.codeVerifier);
+      const account = store.completeAuthAttempt(state, identity);
+      const activeDevice = store.getActiveDeviceForAccount(account.id);
+      for (const [deviceId, socket] of devices) {
+        if (deviceId !== activeDevice && store.getDevice(deviceId)?.accountId === account.id) socket.close(4001, "This DialDo account moved to another Mac");
+      }
+      return page("You’re signed in", "Return to DialDo. Your account, number, and subscription will now follow this Google account.", true);
+    } catch (error) {
+      logger.error({ err: error }, "Google account sign-in failed");
+      store.failAuthAttempt(state, "Google sign-in could not be completed. Try again.");
+      return page("Could not sign in", "Return to DialDo and try again.", false);
+    }
+  });
+
+  app.post("/v1/auth/google/status", (req, res) => {
+    const input = z.object({ attemptId: z.string().uuid(), secret: z.string().min(32).max(256) }).parse(req.body);
+    const status = store.getAuthAttemptStatus(input.attemptId, input.secret);
+    if (!status) return res.status(404).json({ error: "Sign-in attempt not found." });
+    return res.json(status);
+  });
+
   app.post("/v1/enroll", (req, res) => {
     const source = req.header("cf-connecting-ip") || req.socket.remoteAddress || "unknown";
     const now = Date.now(); const recentFailures = (enrollmentFailures.get(source) ?? []).filter((time) => now - time < 60_000);
@@ -216,7 +305,18 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
 
   app.get("/v1/device", requireDevice, (req, res) => {
     const deviceId = (req as express.Request & { deviceId: string }).deviceId;
-    res.json({ device: store.getDevice(deviceId), number: store.getNumberForDevice(deviceId)?.phoneNumber, online: devices.get(deviceId)?.readyState === WebSocket.OPEN, billing: billingPayload(deviceId) });
+    res.json({
+      device: store.getDevice(deviceId), account: store.getAccountForDevice(deviceId),
+      number: store.getNumberForDevice(deviceId)?.phoneNumber,
+      online: devices.get(deviceId)?.readyState === WebSocket.OPEN, billing: billingPayload(deviceId)
+    });
+  });
+
+  app.get("/v1/account", requireDevice, (req, res) => {
+    const deviceId = (req as express.Request & { deviceId: string }).deviceId;
+    const account = store.getAccountForDevice(deviceId);
+    if (!account) return res.status(404).json({ error: "This installation is not connected to a DialDo account." });
+    return res.json({ account, number: store.getNumberForDevice(deviceId)?.phoneNumber, billing: billingPayload(deviceId) });
   });
 
   app.get("/v1/billing", requireDevice, (req, res) => {
@@ -230,7 +330,10 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
       const input = z.object({ email: z.string().email().optional() }).parse(req.body ?? {});
       const account = store.getBillingAccount(deviceId);
       if (hasManageableSubscription(account)) return res.status(409).json({ error: "A subscription already exists. Use Manage billing instead." });
-      return res.json(await createCheckoutSession(billing, { deviceId, account, email: input.email }));
+      const owner = store.getAccountForDevice(deviceId);
+      return res.json(await createCheckoutSession(billing, {
+        deviceId, accountId: owner?.id, account, email: owner?.email ?? input.email
+      }));
     } catch (error) { next(error); }
   });
 
