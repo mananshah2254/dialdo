@@ -82,7 +82,11 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     return false;
   };
 
-  app.get("/health", (_req, res) => res.json({ ok: true, billingConfigured: Boolean(billing.stripeSecretKey && billing.stripePriceId && billing.stripeWebhookSecret) }));
+  app.get("/health", (_req, res) => res.json({
+    ok: true,
+    billingConfigured: Boolean(billing.stripeSecretKey && billing.stripePriceId && billing.stripeWebhookSecret),
+    ...(process.env.RAILWAY_GIT_COMMIT_SHA ? { revision: process.env.RAILWAY_GIT_COMMIT_SHA.slice(0, 7) } : {})
+  }));
 
   app.post("/v1/stripe/webhook", express.raw({ type: "application/json", limit: "1mb" }), (req, res) => {
     if (!Buffer.isBuffer(req.body) || !verifyStripeWebhook(req.body, req.header("stripe-signature"), billing.stripeWebhookSecret)) return res.status(400).send("Invalid webhook signature");
