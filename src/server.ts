@@ -116,8 +116,26 @@ function isLocalRequest(req: express.Request) {
   return ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress ?? "");
 }
 
+function htmlEscape(value: string) {
+  return value.replace(/[<>&"']/g, (character) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&#39;" })[character]!);
+}
+
+function googleResultPage(title: string, message: string, success: boolean) {
+  return `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>${htmlEscape(title)} · DialDo</title><style>body{font:17px system-ui;background:#f3f0e9;color:#181713;display:grid;place-items:center;min-height:100vh;margin:0}main{max-width:520px;padding:42px;text-align:center;background:#fffdf8;border:1px solid #d8d2c7;border-radius:24px;box-shadow:12px 12px 0 ${success ? "#d7ff43" : "#ff5c35"}}h1{font-size:28px}p{line-height:1.55;color:#615b52}</style><main><h1>${htmlEscape(title)}</h1><p>${htmlEscape(message)}</p></main>`;
+}
+
 export async function createApp(appConfig: AppConfig = config, desktopRuntime?: DesktopRuntime, dependencies: AppDependencies = {}) {
   const app = express();
+  app.disable("x-powered-by");
+  app.use((req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()");
+    res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+    if (req.path.startsWith("/api/") || req.path.startsWith("/auth/")) res.setHeader("Cache-Control", "no-store");
+    next();
+  });
   const server = createServer(app);
   const store = new TaskStore(appConfig.dataDir);
   await store.load();
@@ -218,6 +236,27 @@ export async function createApp(appConfig: AppConfig = config, desktopRuntime?: 
       if ([401, 404].includes(Number((error as { statusCode?: number }).statusCode))) return res.json({ signedIn: false });
       next(error);
     }
+  });
+  app.get("/api/google/status", async (req, res, next) => {
+    try {
+      const userId = z.string().min(1).max(100).parse(req.query.user);
+      if (!store.getUser(userId)) return res.status(404).json({ error: "User profile not found." });
+      return res.json(await google.connectionStatus(userId));
+    } catch (error) { next(error); }
+  });
+  app.post("/api/google/start", async (req, res, next) => {
+    try {
+      const input = z.object({ userId: z.string().min(1).max(100) }).parse(req.body);
+      if (!store.getUser(input.userId)) return res.status(404).json({ error: "User profile not found." });
+      return res.status(201).json({ url: await google.authorizationUrl(input.userId) });
+    } catch (error) { next(error); }
+  });
+  app.delete("/api/google", async (req, res, next) => {
+    try {
+      const input = z.object({ userId: z.string().min(1).max(100) }).parse(req.body);
+      if (!store.getUser(input.userId)) return res.status(404).json({ error: "User profile not found." });
+      return res.json(await google.disconnect(input.userId));
+    } catch (error) { next(error); }
   });
   app.post("/api/account/google/start", async (req, res, next) => {
     try {
@@ -512,16 +551,25 @@ export async function createApp(appConfig: AppConfig = config, desktopRuntime?: 
     } catch { /* finish silently when no valid handoff payload exists */ }
     return res.type("text/xml").send(completionVoiceXml(speech));
   });
-  app.get("/auth/google/start", localOnly, (req, res) => {
-    const userId = String(req.query.user ?? "");
-    if (!store.getUser(userId)) return res.status(404).send("Unknown user.");
-    res.redirect(google.authorizationUrl(userId));
-  });
-  app.get("/auth/google/callback", localOnly, async (req, res, next) => {
+  app.get("/auth/google/start", localOnly, async (req, res) => {
     try {
+      const userId = String(req.query.user ?? "");
+      if (!store.getUser(userId)) return res.status(404).type("html").send(googleResultPage("Profile not found", "Return to DialDo and select a valid profile.", false));
+      res.redirect(await google.authorizationUrl(userId));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Google could not be opened.";
+      return res.status(Number((error as { statusCode?: number }).statusCode ?? 500)).type("html").send(googleResultPage("Could not connect Google", message, false));
+    }
+  });
+  app.get("/auth/google/callback", localOnly, async (req, res) => {
+    try {
+      if (!req.query.code || !req.query.state) return res.status(400).type("html").send(googleResultPage("Connection canceled", "No Google access was granted. Return to DialDo and try again when ready.", false));
       const userId = await google.completeAuthorization(String(req.query.code ?? ""), String(req.query.state ?? ""));
-      res.type("html").send(`<!doctype html><title>DialDo connected</title><h1>Google connected</h1><p>User ${userId} is connected. You can close this window.</p>`);
-    } catch (error) { next(error); }
+      return res.type("html").send(googleResultPage("Google tools connected", `Profile ${userId} can now use Gmail, Calendar, and app-created Drive files. Return to DialDo.`, true));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Google access could not be completed.";
+      return res.status(400).type("html").send(googleResultPage("Could not connect Google", message, false));
+    }
   });
 
   const voiceWss = new WebSocketServer({ noServer: true });
@@ -569,9 +617,12 @@ export async function createApp(appConfig: AppConfig = config, desktopRuntime?: 
         .catch((error) => logger.error({ err: error }, "media websocket message failed"));
     });
   });
+  app.use((req, res) => res.status(404).json({ error: "Endpoint not found." }));
   app.use((error: Error & { statusCode?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     if (error instanceof z.ZodError) return res.status(400).json({ error: error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ") });
-    res.status(error.statusCode && error.statusCode >= 400 && error.statusCode < 600 ? error.statusCode : 500).json({ error: error.message });
+    const status = error.statusCode && error.statusCode >= 400 && error.statusCode < 600 ? error.statusCode : 500;
+    if (status >= 500) logger.error({ err: error }, "local request failed");
+    res.status(status).json({ error: status >= 500 ? "DialDo could not complete this request." : error.message });
   });
   return { app, server, store, tools, relay };
 }

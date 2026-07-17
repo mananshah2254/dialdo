@@ -2,7 +2,7 @@
 
 DialDo is a local-first desktop and web voice agent. Every user has a dedicated inbound number and isolated profile. The dialed number selects that user's workspace, callers, PIN, model, Google account, notifications, and audit history before any tool can run.
 
-For distribution, one shared gateway hostname routes each dialed number to the correct Mac over an outbound authenticated WebSocket. Twilio and OpenAI credentials stay on the gateway; installers receive only a random device credential after an owner-approved invitation.
+For distribution, one shared gateway hostname routes each dialed number to the correct Mac over an outbound authenticated WebSocket. Twilio, OpenAI, Stripe, and Google OAuth client credentials stay on the gateway; each installer receives a random device credential after verified Google account sign-in.
 
 The same dashboard is also a standalone local web app. Its microphone button provides a zero-carrier-cost browser voice mode. See the researched [telephony options](docs/telephony-options.md) before choosing a number provider.
 
@@ -12,11 +12,11 @@ The same dashboard is also a standalone local web app. Its microphone button pro
 - Accuracy-first phone speech using `gpt-4o-transcribe` for full commands and `gpt-4o-mini-transcribe` only for short PIN/confirmation turns, with adaptive noise calibration, clipped-word pre-roll, contextual vocabulary, confidence filtering, and optional local whisper.cpp/Piper adapters. Task planning remains on the cheaper Nano/Mini models.
 - Live conversational transcripts and interruptible responses
 - Caller allowlisting, spoken PIN authentication, signed Twilio webhooks/WebSockets, and confirmation for side effects
-- Goal-directed task execution with an ordered outcome strategy, explicit success criteria, evidence after every step, safe recovery, per-side-effect approval, and a twelve-action outer loop guard
+- Goal-directed task execution with an ordered outcome strategy, explicit success criteria, evidence after every step, safe recovery, one bounded task-wide approval before side effects, and a twelve-action outer loop guard
 - Concise conversational call behavior: short greetings, natural confirmations, three PIN attempts, expiring approvals, barge-in support, and 16-word maximum replies
 - Recursive file discovery, PDF/text reading and summarization, append-safe notes, file moves/copies/trash, and real Word document creation
 - Confidence-based spoken filename matching, including prefixes, separators, minor transcription errors, and newest Finder copies, with clarification across genuinely different matches
-- Current web research saved to a sourced document or formatted Excel workbook, isolated Chrome automation, fuzzy Gmail attachments, Drive uploads, SMS, and Calendar events
+- Current web research saved to a sourced document or formatted Excel workbook, isolated Chrome automation, fuzzy email attachments, SMS, and optional connected Gmail, Calendar, and app-created Drive files
 - Safe dictation into existing text, Markdown, and Word documents without replacing prior content or leaving an editor open
 - Read-only desktop/app/window inspection, semantic macOS controls, and screenshot-guided app control with an independent completion check as a last-resort fallback
 - Atomic emergency lockdown and conservative render/export/download checks with conditional shutdown or a temporary MMS screenshot
@@ -44,7 +44,7 @@ For the service without the Electron window, use `npm run dev:server`, then open
 
 ## Install the Mac app
 
-Build the Apple Silicon installer with `npm run dist:mac`, the Intel installer with `npm run dist:mac:x64`, or both with `npm run dist:mac:all`. Distribute the matching architecture-specific installer so current Apple Silicon macOS releases do not warn about bundled Intel helpers. First run asks only for the owner-issued access code, the phone allowed to call, and a voice PIN. DialDo automatically selects the managed gateway, local owner and home folder, area code, low-cost model, SMS notifications, launch at login, and dedicated number before showing the unavoidable macOS permission buttons. Provider keys are never copied to the destination Mac, and Node.js is not required there.
+Build the Apple Silicon installer with `npm run dist:mac`, the Intel installer with `npm run dist:mac:x64`, or both with `npm run dist:mac:all`. Distribute the matching architecture-specific installer so current Apple Silicon macOS releases do not warn about bundled Intel helpers. First run asks for Google account sign-in, the phone allowed to call, and a voice PIN. DialDo automatically selects the managed gateway, local owner and home folder, area code, low-cost model, SMS notifications, launch at login, and dedicated number before showing the unavoidable macOS permission buttons. Provider keys are never copied to the destination Mac, and Node.js is not required there.
 
 If the older `com.callpilot.agent` LaunchAgent already owns port 8787, the Mac app recognizes and stops that exact legacy service before retrying. It never terminates an unrelated process using the port.
 
@@ -74,7 +74,7 @@ WhatsApp file delivery has a dedicated semantic tool: it fuzzy-resolves the requ
 
 PDF-to-Desktop summaries are one bounded semantic action when the source is known: DialDo fuzzy-resolves the filename, extracts the PDF without screen scraping, covers the full document (chunking unusually long text), creates a new non-overwriting `.txt` summary on the real Desktop, and opens the requested files. If only a filename is known, it searches first. Image-only scans stop with an OCR-needed result.
 
-`workflows.json` supports both legacy allowlisted commands and 1–12 semantic `steps`. The included `morning_setup` and `evening_mode` entries are working examples; edit their apps, websites, project directory, and Spotify link to reflect the owner's actual environment.
+`workflows.json` supports both legacy allowlisted commands and 1–12 semantic `steps`. The included `morning_setup` and `evening_mode` templates use built-in Mac apps, bounded volume/brightness controls, and one YouTube result. Edit them to match the owner's actual routine.
 
 The full bounded task objective is described and confirmed once before its first side effect; that approval covers only the planned substeps of that task and never a later unrelated request. Visual operation stops at credentials, CAPTCHA, purchases, permissions, security settings, deletion, power controls, ambiguity, repeated actions without progress, or its step limit. Those boundaries are deliberate.
 
@@ -109,7 +109,7 @@ Twilio requires the ConversationRelay WebSocket to use `wss://`. Keep the tunnel
 - Built-in file tools are constrained to `WORKSPACE_ROOT`; paths cannot escape it.
 - Processes are spawned with argument arrays and no shell interpolation.
 - URLs are limited to HTTPS links. Screenshot-guided control is a fallback and refuses credentials, payments, permission/security changes, deletion, and power controls.
-- `.env` is ignored by Git. Google refresh tokens are stored per user in macOS Keychain. SQLite remains local under `DATA_DIR`.
+- `.env` is ignored by Git. Google refresh tokens are stored per user in macOS Keychain; managed setup uses the gateway only for OAuth exchange and short-lived access-token refresh. SQLite task history remains local under `DATA_DIR`.
 
 Third-party plugins are trusted local code. Review them before installation; the runtime does not provide a hardened OS sandbox around plugin JavaScript.
 

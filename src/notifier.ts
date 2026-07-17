@@ -21,6 +21,8 @@ export class Notifier {
       return;
     }
     if (this.google && to && !this.config.notify.emailWebhook) {
+      const status = await this.google.connectionStatus(user?.id ?? "legacy");
+      if (!status.connected) throw new Error("Email notifications require Google Email & Calendar to be connected in DialDo Setup.");
       await this.google.sendEmail(user?.id ?? "legacy", to, `DialDo: ${task.status}`, message);
       return;
     }

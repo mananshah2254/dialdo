@@ -32,7 +32,7 @@ Do not run the same Cloudflare hostname as independent tunnels to several Macs. 
 3. Deploy `Dockerfile.control-plane` on one always-online Linux container with a persistent volume mounted at `/data`. The compose file binds the service to loopback for use behind a reverse proxy. TLS must terminate at the exact `CONTROL_PLANE_PUBLIC_URL`.
 4. Point `voice.gitpixelpush.com` at this central service and verify `GET /health`. Remove or disable the old hostname route to port 8787 on the original Mac.
 5. Keep one gateway instance while it uses SQLite and in-memory WebSocket presence. Back up `/data/control-plane.sqlite` with SQLite-aware tooling. Multiple replicas require shared routing/presence infrastructure and are intentionally not enabled by this build.
-6. In Google Cloud, configure the OAuth consent screen and create an OAuth 2.0 **Web application** client. Add only `https://voice.gitpixelpush.com/v1/auth/google/callback` as the authorized redirect URI, then store its credentials as `GOOGLE_AUTH_CLIENT_ID` and `GOOGLE_AUTH_CLIENT_SECRET`. Account login requests only OpenID, email, and profile scopes; Google Workspace tool permissions remain a later, optional local connection.
+6. In Google Cloud, configure the OAuth consent screen, enable Gmail, Calendar, and Drive APIs, and create an OAuth 2.0 **Web application** client. Add only `https://voice.gitpixelpush.com/v1/auth/google/callback` as the authorized redirect URI, then store its credentials as `GOOGLE_AUTH_CLIENT_ID` and `GOOGLE_AUTH_CLIENT_SECRET`. Account login requests only OpenID, email, and profile. The separate optional Email & Calendar button requests only `gmail.send`, `calendar.events`, and `drive.file`; its refresh token is delivered once to that Mac's Keychain and is not retained in the gateway database.
 7. In Stripe, create one recurring USD price for **$4.99/month**, enable the hosted Customer Portal, and add a webhook endpoint at `https://voice.gitpixelpush.com/v1/stripe/webhook` for `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, and `customer.subscription.deleted`. Store the resulting secret values as `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, and `STRIPE_WEBHOOK_SECRET`.
 8. Configure provider spend alerts, a 15-minute maximum call duration, an AI request limit, and Twilio geographic permissions before distributing invitations.
 
@@ -49,6 +49,7 @@ Do not run the same Cloudflare hostname as independent tunnels to several Macs. 
 The central API exposes only these product-specific operations:
 
 - `POST /v1/auth/google/start`, `GET /v1/auth/google/callback`, and `POST /v1/auth/google/status`: perform a short-lived, state-checked, PKCE-protected Google account pairing without exposing the client secret to the Mac.
+- `POST /v1/google/start`, `/status`, `/ack`, and `/token`: connect the optional Gmail/Calendar/Drive tools using PKCE, deliver the refresh token once to macOS Keychain, and mint bounded short-lived access tokens without putting the OAuth client secret in the app.
 - `GET /v1/account`: return the authenticated device's account, number, and account-level billing state.
 - `POST /v1/enroll`: legacy fallback for installations created before Google account onboarding.
 - `POST /v1/claim-number`: idempotently reuse a safe unassigned owned number or purchase one number, then bind it to the device.
@@ -71,6 +72,7 @@ The central API exposes only these product-specific operations:
 ## Production boundaries
 
 - Google sign-in removes the shared invitation code from normal onboarding. Keep the legacy code private until all older installations are migrated, then disable that endpoint. Add explicit terms acceptance, account deletion, privacy-policy links, abuse detection, and an operator console before unrestricted public launch.
+- Gmail send access is a sensitive Google OAuth scope. Keep the OAuth app in testing with explicit test users during development; public access may require Google verification, a verified domain, and an accurate privacy policy.
 - The gateway is a single stateful instance. A restart disconnects active calls; the Mac reconnects automatically with exponential backoff.
 - Phone numbers can require addresses, regulatory bundles, identity verification, or emergency-calling configuration depending on country and number type. Failed purchases are returned clearly.
 - The Mac still performs privileged actions. An offline, sleeping, powered-off, logged-out, or FileVault-locked Mac cannot be controlled by the gateway.

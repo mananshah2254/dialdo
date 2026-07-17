@@ -1,12 +1,19 @@
 import { createServer } from "node:http";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import express from "express";
 import twilio from "twilio";
 import { WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
-import { completeGoogleSignIn, createGoogleSignIn, type GoogleAccountAuthConfig } from "./account-auth.js";
+import {
+  completeGoogleSignIn,
+  completeGoogleWorkspaceAuthorization,
+  createGoogleSignIn,
+  createGoogleWorkspaceAuthorization,
+  refreshGoogleWorkspaceAccessToken,
+  type GoogleAccountAuthConfig
+} from "./account-auth.js";
 import { ControlPlaneStore } from "./control-plane-store.js";
 import { billingEntitlement, billingStatus, checkoutBillingAccount, createCheckoutSession, createPortalSession, hasManageableSubscription, linkStripeCustomerToAccount, subscriptionPeriodEnd, verifyStripeWebhook, type BillingConfig } from "./billing.js";
 import { logger } from "./logger.js";
@@ -40,6 +47,18 @@ const environmentSchema = z.object({
 
 export type ControlPlaneOptions = z.infer<typeof environmentSchema>;
 type CallConnection = { ws: WebSocket; deviceId: string; timer: NodeJS.Timeout; startedAt: number };
+type WorkspaceAuthAttempt = {
+  id: string;
+  secret: string;
+  state: string;
+  deviceId: string;
+  verifier: string;
+  expiresAt: number;
+  status: "pending" | "complete" | "failed";
+  refreshToken?: string;
+  email?: string;
+  error?: string;
+};
 
 function safeEqual(left: string, right: string) {
   const a = Buffer.from(left); const b = Buffer.from(right);
@@ -70,11 +89,31 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
   };
   const client = twilio(options.TWILIO_ACCOUNT_SID, options.TWILIO_AUTH_TOKEN);
   const app = express(); const server = createServer(app);
+  app.disable("x-powered-by");
+  app.use((req, res, next) => {
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    if (req.path === "/health" || req.path.startsWith("/v1/") || req.path.startsWith("/twilio/")) res.setHeader("Cache-Control", "no-store");
+    next();
+  });
   const devices = new Map<string, WebSocket>(); const calls = new Map<string, CallConnection>();
   const requestTimes = new Map<string, number[]>();
   const messageTimes = new Map<string, number[]>();
   const enrollmentFailures = new Map<string, number[]>();
   const authStarts = new Map<string, number[]>();
+  const workspaceAttempts = new Map<string, WorkspaceAuthAttempt>();
+  const workspaceStates = new Map<string, string>();
+  const cleanupWorkspaceAttempts = () => {
+    const now = Date.now();
+    for (const [id, attempt] of workspaceAttempts) {
+      if (attempt.expiresAt > now) continue;
+      workspaceAttempts.delete(id); workspaceStates.delete(attempt.state);
+    }
+  };
   let claimQueue = Promise.resolve();
   const serializeClaim = <T>(work: () => Promise<T>) => {
     const result = claimQueue.then(work, work);
@@ -96,6 +135,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     ok: true,
     billingConfigured: Boolean(billing.stripeSecretKey && billing.stripePriceId && billing.stripeWebhookSecret),
     googleAuthConfigured: Boolean(googleAuth.clientId && googleAuth.clientSecret),
+    googleWorkspaceConfigured: Boolean(googleAuth.clientId && googleAuth.clientSecret),
     ...(process.env.RAILWAY_GIT_COMMIT_SHA ? { revision: process.env.RAILWAY_GIT_COMMIT_SHA.slice(0, 7) } : {})
   }));
 
@@ -149,7 +189,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
   app.get("/billing/cancel", (_req, res) => res.type("html").send("<!doctype html><meta charset=utf-8><title>Checkout canceled</title><style>body{font:18px system-ui;background:#07100d;color:#eafff4;display:grid;place-items:center;min-height:100vh}main{max-width:560px;padding:40px;text-align:center}</style><main><h1>Checkout canceled</h1><p>No payment was made. Return to DialDo whenever you are ready.</p></main>"));
   const legalPage = (title: string, sections: Array<[string, string]>) => `<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width"><title>${xmlEscape(title)} · DialDo</title><style>body{font:16px/1.65 system-ui;background:#f3f0e9;color:#181713;margin:0}main{max-width:760px;margin:50px auto;padding:42px;background:#fffdf8;border:1px solid #d8d2c7;border-radius:24px}h1{font-size:36px;margin:0 0 8px}h2{font-size:18px;margin:28px 0 7px}p{color:#5f594f}small{color:#81796d}a{color:#5b4cdd}@media(max-width:820px){main{margin:0;border:0;border-radius:0;padding:28px}}</style></head><body><main><small>Effective July 16, 2026</small><h1>${xmlEscape(title)}</h1>${sections.map(([heading, body]) => `<h2>${xmlEscape(heading)}</h2><p>${xmlEscape(body)}</p>`).join("")}<p><a href="/health">DialDo service status</a></p></main></body></html>`;
   app.get("/privacy", (_req, res) => res.type("html").send(legalPage("Privacy Notice", [
-    ["What DialDo processes", "DialDo stores your verified Google account identifier, name, email, paired Mac identifiers, assigned phone number, subscription status, usage totals, and security/audit records. Google passwords and full payment-card details are never received by DialDo."],
+    ["What DialDo processes", "DialDo stores your verified Google account identifier, name, email, paired Mac identifiers, assigned phone number, subscription status, usage totals, and security/audit records. Optional Gmail, Calendar, and Drive refresh tokens are stored in that Mac's Keychain; the gateway handles them transiently during OAuth exchange and access-token refresh. Google passwords and full payment-card details are never received by DialDo."],
     ["Voice and AI data", "Phone audio is transmitted through Twilio and may be transcribed or processed by configured AI providers to understand and perform your request. Local files remain on the Mac unless a requested task requires sending content to an external service, email recipient, or AI model."],
     ["Local computer access", "The Mac agent performs approved actions locally using permissions granted in macOS. DialDo cannot bypass Apple permission prompts, FileVault, a powered-off Mac, or a logged-out desktop session."],
     ["Retention and providers", "Account, billing, number assignment, usage, and security records are retained while the service is active and as needed for fraud prevention, billing, and legal obligations. Twilio, Stripe, Google, OpenAI, Cloudflare, and Railway process limited data as service providers under their own policies."],
@@ -255,6 +295,25 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     const page = (title: string, message: string, success: boolean) => res.status(success ? 200 : 400).type("html").send(
       `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>${xmlEscape(title)}</title><style>body{font:17px system-ui;background:#f3f0e9;color:#181713;display:grid;place-items:center;min-height:100vh;margin:0}main{max-width:520px;padding:42px;text-align:center;background:#fffdf8;border:1px solid #d8d2c7;border-radius:24px;box-shadow:12px 12px 0 ${success ? "#d7ff43" : "#ff5c35"}}h1{font-size:28px}p{line-height:1.55;color:#615b52}</style><main><h1>${xmlEscape(title)}</h1><p>${xmlEscape(message)}</p></main>`
     );
+    cleanupWorkspaceAttempts();
+    const workspaceAttempt = workspaceAttempts.get(workspaceStates.get(state) ?? "");
+    if (workspaceAttempt) {
+      if (workspaceAttempt.status === "complete") return page("Google tools connected", "Return to DialDo. Email, Calendar, and app-created Drive files are ready.", true);
+      if (!code) {
+        workspaceAttempt.status = "failed"; workspaceAttempt.error = "Google access was canceled.";
+        return page("Connection canceled", "No Google tool access was granted. Return to DialDo and try again when ready.", false);
+      }
+      try {
+        const tokens = await completeGoogleWorkspaceAuthorization(googleAuth, code, workspaceAttempt.verifier);
+        workspaceAttempt.status = "complete"; workspaceAttempt.refreshToken = tokens.refreshToken;
+        workspaceAttempt.email = tokens.email; workspaceAttempt.expiresAt = Date.now() + 10 * 60_000;
+        return page("Google tools connected", "Return to DialDo. Email, Calendar, and app-created Drive files are ready.", true);
+      } catch (error) {
+        logger.error({ err: error, deviceId: workspaceAttempt.deviceId }, "Google Workspace connection failed");
+        workspaceAttempt.status = "failed"; workspaceAttempt.error = "Google email and calendar access could not be completed. Try again.";
+        return page("Could not connect Google", workspaceAttempt.error, false);
+      }
+    }
     if (!state || !code) {
       if (state) store.failAuthAttempt(state, "Google sign-in was canceled.");
       return page("Sign-in canceled", "Return to DialDo and try again.", false);
@@ -302,6 +361,60 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     if (!id) return res.status(401).json({ error: "Invalid device credential." });
     (req as express.Request & { deviceId?: string }).deviceId = id; next();
   };
+
+  app.post("/v1/google/start", requireDevice, (req, res, next) => {
+    const deviceId = (req as express.Request & { deviceId: string }).deviceId;
+    try {
+      if (!googleAuth.clientId || !googleAuth.clientSecret) return res.status(503).json({ error: "Google email and calendar access is temporarily unavailable." });
+      if (!requireEntitlement(deviceId, res)) return;
+      if (!store.getAccountForDevice(deviceId)) return res.status(409).json({ error: "Sign in to your DialDo account before connecting email and calendar." });
+      cleanupWorkspaceAttempts();
+      for (const [id, existing] of workspaceAttempts) {
+        if (existing.deviceId !== deviceId) continue;
+        workspaceAttempts.delete(id); workspaceStates.delete(existing.state);
+      }
+      const id = randomUUID(); const secret = randomBytes(32).toString("base64url");
+      const state = `workspace.${randomBytes(32).toString("base64url")}`;
+      const authorization = createGoogleWorkspaceAuthorization(googleAuth, state);
+      const attempt: WorkspaceAuthAttempt = {
+        id, secret, state, deviceId, verifier: authorization.verifier,
+        expiresAt: Date.now() + 10 * 60_000, status: "pending"
+      };
+      workspaceAttempts.set(id, attempt); workspaceStates.set(state, id);
+      return res.status(201).json({ attemptId: id, secret, expiresAt: new Date(attempt.expiresAt).toISOString(), url: authorization.url });
+    } catch (error) { next(error); }
+  });
+
+  app.post("/v1/google/status", requireDevice, (req, res) => {
+    const deviceId = (req as express.Request & { deviceId: string }).deviceId;
+    const input = z.object({ attemptId: z.string().uuid(), secret: z.string().min(32).max(256) }).parse(req.body);
+    cleanupWorkspaceAttempts();
+    const attempt = workspaceAttempts.get(input.attemptId);
+    if (!attempt || attempt.deviceId !== deviceId || !safeEqual(attempt.secret, input.secret)) return res.status(404).json({ error: "Google connection attempt not found or expired." });
+    if (attempt.status === "complete") return res.json({ status: "complete", refreshToken: attempt.refreshToken, email: attempt.email });
+    return res.json({ status: attempt.status, ...(attempt.error ? { error: attempt.error } : {}) });
+  });
+
+  app.post("/v1/google/ack", requireDevice, (req, res) => {
+    const deviceId = (req as express.Request & { deviceId: string }).deviceId;
+    const input = z.object({ attemptId: z.string().uuid(), secret: z.string().min(32).max(256) }).parse(req.body);
+    const attempt = workspaceAttempts.get(input.attemptId);
+    if (!attempt || attempt.deviceId !== deviceId || !safeEqual(attempt.secret, input.secret)) return res.status(404).json({ error: "Google connection attempt not found or expired." });
+    workspaceAttempts.delete(attempt.id); workspaceStates.delete(attempt.state);
+    return res.json({ ok: true });
+  });
+
+  app.post("/v1/google/token", requireDevice, async (req, res, next) => {
+    const deviceId = (req as express.Request & { deviceId: string }).deviceId;
+    try {
+      if (!requireEntitlement(deviceId, res)) return;
+      const input = z.object({ refreshToken: z.string().min(20).max(4096) }).parse(req.body);
+      return res.json(await refreshGoogleWorkspaceAccessToken(googleAuth, input.refreshToken));
+    } catch (error) {
+      logger.warn({ err: error, deviceId }, "Google Workspace token refresh failed");
+      return next(Object.assign(new Error("Google access expired. Reconnect Email & Calendar in DialDo."), { statusCode: 401 }));
+    }
+  });
 
   app.get("/v1/device", requireDevice, (req, res) => {
     const deviceId = (req as express.Request & { deviceId: string }).deviceId;
@@ -412,9 +525,13 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     return res.type("text/xml").send(`<?xml version="1.0" encoding="UTF-8"?><Response><Say>Automated assistant. Say your PIN.</Say><Connect><Stream url="${xmlEscape(stream)}"><Parameter name="caller" value="${xmlEscape(caller)}"/><Parameter name="calledNumber" value="${xmlEscape(phone)}"/></Stream></Connect><Hangup/></Response>`);
   });
 
+  app.use((req, res) => res.status(404).json({ error: "Endpoint not found." }));
+
   app.use((error: Error & { statusCode?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     if (error instanceof z.ZodError) return res.status(400).json({ error: error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ") });
-    return res.status(error.statusCode && error.statusCode >= 400 && error.statusCode < 600 ? error.statusCode : 500).json({ error: error.message });
+    const status = error.statusCode && error.statusCode >= 400 && error.statusCode < 600 ? error.statusCode : 500;
+    if (status >= 500) logger.error({ err: error }, "control plane request failed");
+    return res.status(status).json({ error: status >= 500 ? "The service could not complete this request." : error.message });
   });
 
   const deviceWss = new WebSocketServer({ noServer: true }); const mediaWss = new WebSocketServer({ noServer: true });

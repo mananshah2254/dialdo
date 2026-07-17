@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createGoogleSignIn } from "../src/account-auth.js";
+import { createGoogleSignIn, createGoogleWorkspaceAuthorization } from "../src/account-auth.js";
 
 describe("Google account authentication", () => {
   it("creates a minimal OpenID Connect request protected by state and PKCE", () => {
@@ -21,5 +21,24 @@ describe("Google account authentication", () => {
   it("fails closed when account credentials have not been configured", () => {
     expect(() => createGoogleSignIn({ redirectUri: "https://voice.example.com/v1/auth/google/callback" }, "state"))
       .toThrow("Google sign-in is not configured");
+  });
+
+  it("creates a PKCE-protected optional Workspace request with only bounded tool scopes", () => {
+    const result = createGoogleWorkspaceAuthorization({
+      clientId: "test.apps.googleusercontent.com",
+      clientSecret: "test-secret",
+      redirectUri: "https://voice.example.com/v1/auth/google/callback"
+    }, "workspace.state");
+    const url = new URL(result.url);
+    const scopes = new Set((url.searchParams.get("scope") ?? "").split(" "));
+    expect(url.searchParams.get("access_type")).toBe("offline");
+    expect(url.searchParams.get("prompt")).toContain("consent");
+    expect(url.searchParams.get("state")).toBe("workspace.state");
+    expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(scopes).toContain("https://www.googleapis.com/auth/gmail.send");
+    expect(scopes).toContain("https://www.googleapis.com/auth/calendar.events");
+    expect(scopes).toContain("https://www.googleapis.com/auth/drive.file");
+    expect([...scopes].some((scope) => scope.includes("gmail.readonly"))).toBe(false);
+    expect([...scopes].some((scope) => scope.includes("calendar.readonly"))).toBe(false);
   });
 });

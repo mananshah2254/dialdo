@@ -48,8 +48,8 @@
 
       <div class="ask-ticker" aria-hidden="true">
         <div>
-          <span>“Find the Q3 deck and email it to Sam”</span><span>“Download my bank statement as a PDF”</span><span>“Play lo-fi beats on YouTube”</span><span>“Summarize the contract on my Desktop”</span><span>“Add dinner with Mom to my calendar”</span><span>“Lock my Mac, I left it open”</span><span>“Turn this research into a spreadsheet”</span><span>“Text me when the download finishes”</span>
-          <span>“Find the Q3 deck and email it to Sam”</span><span>“Download my bank statement as a PDF”</span><span>“Play lo-fi beats on YouTube”</span><span>“Summarize the contract on my Desktop”</span><span>“Add dinner with Mom to my calendar”</span><span>“Lock my Mac, I left it open”</span><span>“Turn this research into a spreadsheet”</span><span>“Text me when the download finishes”</span>
+          <span>“Find the Q3 deck and email it to me”</span><span>“Open the three newest PDFs in Downloads”</span><span>“Play lo-fi beats on YouTube”</span><span>“Summarize the contract into a Desktop text file”</span><span>“Add dinner with Mom to my calendar”</span><span>“Lock my Mac, I left it open”</span><span>“Research five options and save a sourced spreadsheet”</span><span>“Check my render and text me a screenshot if it is not done”</span>
+          <span>“Find the Q3 deck and email it to me”</span><span>“Open the three newest PDFs in Downloads”</span><span>“Play lo-fi beats on YouTube”</span><span>“Summarize the contract into a Desktop text file”</span><span>“Add dinner with Mom to my calendar”</span><span>“Lock my Mac, I left it open”</span><span>“Research five options and save a sourced spreadsheet”</span><span>“Check my render and text me a screenshot if it is not done”</span>
         </div>
       </div>
 
@@ -105,8 +105,8 @@
     </section>
 
     <section id="tools" class="view">
-      <div class="section-page"><p class="eyebrow">WHAT DIALDO CAN DO</p><h2>Capabilities</h2><p>These abilities are already installed. Just describe the result you want during a call—DialDo chooses the right ones automatically.</p></div>
-      <article class="card capability-summary"><div><span class="capability-orb">✦</span><div><small>READY TO USE</small><h3><span id="installedToolCount">0</span> capabilities installed</h3><p>You never need to choose a tool while speaking.</p></div></div><div class="safety-key"><span><i class="auto"></i> Runs automatically</span><span><i class="confirm"></i> One confirmation</span></div></article>
+      <div class="section-page"><p class="eyebrow">WHAT DIALDO CAN DO</p><h2>Capabilities</h2><p>These tools are built in. Some need a connected account or a macOS permission; during a call, describe the result and DialDo chooses the relevant tools.</p></div>
+      <article class="card capability-summary"><div><span class="capability-orb">✦</span><div><small>BUILT IN</small><h3><span id="installedToolCount">0</span> capabilities available</h3><p>You never need to choose a tool while speaking.</p></div></div><div class="safety-key"><span><i class="auto"></i> Read-only can run</span><span><i class="confirm"></i> One task confirmation</span></div></article>
       <div class="tool-controls"><label><span>⌕</span><input id="toolSearch" type="search" placeholder="What do you want DialDo to do?" autocomplete="off" /></label><div id="toolFilters"><button class="active" data-tool-filter="popular">Popular</button><button data-tool-filter="files">Files</button><button data-tool-filter="apps">Apps</button><button data-tool-filter="web">Web</button><button data-tool-filter="communication">Communication</button><button data-tool-filter="automation">Automation</button></div></div>
       <div id="toolGrid" class="tool-grid"></div>
       <div id="toolEmpty" class="card tool-empty" hidden>No capabilities match that search.</div>
@@ -123,7 +123,7 @@
       </article>
       <div class="setup-essentials">
         <article class="card essential-card"><span class="essential-icon">☎</span><div><small>PERSONAL NUMBER</small><b id="setupNumberStatus">Not assigned</b><p>Call this number from anywhere.</p></div><i id="setupNumberCheck"></i></article>
-        <article class="card essential-card"><span class="essential-icon">◉</span><div><small>APPROVED CALLER</small><b id="setupCallerStatus">Not added</b><p>Only this phone can give commands.</p></div><i id="setupCallerCheck"></i></article>
+        <article class="card essential-card"><span class="essential-icon">◉</span><div><small>APPROVED CALLER</small><b id="setupCallerStatus">Not added</b><p>Calls must match this number and your PIN.</p></div><i id="setupCallerCheck"></i></article>
         <article class="card essential-card"><span class="essential-icon">↗</span><div><small>MAC CONNECTION</small><b id="setupRelayStatus">Connecting</b><p>This Mac connects privately—no open port.</p></div><i id="setupRelayCheck"></i></article>
         <article class="card essential-card"><span class="essential-icon">⌘</span><div><small>MAC ACCESS</small><b id="setupPermissionStatus">Review permissions</b><p>Required for apps, files, and screen control.</p></div><i id="setupPermissionCheck"></i></article>
       </div>
@@ -134,7 +134,7 @@
         <div class="permission-actions"><button class="secondary" data-permission="accessibility">Accessibility</button><button class="secondary" data-permission="automation">Application Control</button><button class="secondary" data-permission="screenRecording">Screen Recording</button><button class="secondary" data-permission="fullDisk">Full Disk Access · optional</button></div>
         <small id="nodeExecutable" hidden></small>
       </article>
-      <article class="card integration-card"><div><span class="integration-icon">G</span><div><small>OPTIONAL INTEGRATION</small><h3>Email & calendar</h3><p>Connect Google to send email, attach files, and create calendar events.</p></div></div><a id="googleConnect" href="/auth/google/start">Connect Google</a></article>
+      <article class="card integration-card"><div><span class="integration-icon">G</span><div><small>OPTIONAL INTEGRATION</small><h3>Email & calendar</h3><p>Connect Google to send email, attach local files, create events, and upload files DialDo creates.</p></div></div><div class="integration-actions"><button id="googleDisconnect" class="secondary" type="button" hidden>Disconnect</button><a id="googleConnect" href="#">Connect Google</a></div></article>
       <details class="card advanced-setup"><summary>Technical details <span>For troubleshooting only</span></summary><div id="healthGrid" class="health-grid"></div><article class="config-card"><div><span class="dot"></span><div><b>Service address</b><small id="endpoint">Not configured</small></div></div><div><b>Phone & speech</b><small id="pipeline">Browser · demo</small></div><div><b>Caller protection</b><small id="callerCount">Not configured</small></div></article></details>
     </section>
   </main>
@@ -146,7 +146,7 @@
         <div class="form-grid">
           <label><span>Name</span><input id="quickUserName" required maxlength="100" placeholder="Alice Johnson" /></label>
           <label><span>Profile ID</span><input id="quickUserId" required pattern="[a-z0-9_-]{2,40}" placeholder="alice" /></label>
-          <label><span>Approved calling number</span><input id="quickUserCaller" required pattern="\+[1-9][0-9]{7,14}" placeholder="+13125550101" /><small>Only this exact caller can use the agent.</small></label>
+          <label><span>Approved calling number</span><input id="quickUserCaller" required pattern="\+[1-9][0-9]{7,14}" placeholder="+13125550101" /><small>Calls must match this number and pass the spoken PIN.</small></label>
           <label><span>Preferred US area code</span><input id="quickAreaCode" required inputmode="numeric" pattern="[0-9]{3}" maxlength="3" placeholder="312" /><small>An unused owned number is reused before buying one.</small></label>
           <label class="wide quick-workspace"><span>Workspace on this Mac</span><div><input id="quickWorkspace" required placeholder="/Users/alice/Documents" /><button id="quickChooseWorkspace" type="button" class="secondary">Choose folder</button></div><small>Tasks cannot access files outside this folder.</small></label>
           <label><span>Spoken PIN</span><input id="quickUserPin" required type="password" inputmode="numeric" pattern="[0-9]{4,12}" placeholder="4–12 digits" /></label>

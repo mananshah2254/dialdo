@@ -1,4 +1,4 @@
-let state = { tasks: [], tools: [], users: [], usage: { totals: {}, byUser: [], projection: {} }, setup: {}, permissions: {}, billing: null, account: { signedIn: false }, desktop: { isDesktopApp: false } };
+let state = { tasks: [], tools: [], users: [], usage: { totals: {}, byUser: [], projection: {} }, setup: {}, permissions: {}, billing: null, account: { signedIn: false }, googleConnection: { available: false, connected: false, pending: false }, desktop: { isDesktopApp: false } };
 let demoTaskId = null;
 let numberUserId = null;
 let pendingNumber = null;
@@ -60,8 +60,11 @@ function render() {
   $("#endpoint").textContent = state.publicUrl ? `${state.publicUrl}/twilio/voice` : "Not configured";
   $("#pipeline").textContent = `${state.phoneMode || "browser"} · ${state.speechProvider || "demo"}`;
   $("#callerCount").textContent = users.length ? `${users.length} personal number profile${users.length === 1 ? "" : "s"}` : "No user profiles yet";
-  $("#googleConnect").textContent = state.googleConfigured ? "Reconnect Google" : "Connect Google";
-  $("#googleConnect").href = selectedUser ? `/auth/google/start?user=${encodeURIComponent(selectedUser.id)}` : "#";
+  const googleConnection = state.googleConnection || {};
+  $("#googleConnect").textContent = googleConnection.pending ? "Connecting…" : googleConnection.connected ? "Reconnect Google" : googleConnection.available ? "Connect Google" : "Unavailable";
+  $("#googleConnect").href = "#";
+  $("#googleConnect").setAttribute("aria-disabled", String(!selectedUser || !googleConnection.available || googleConnection.pending));
+  $("#googleDisconnect").hidden = !googleConnection.connected;
   const select = $("#userSelect");
   if (select) { const selected = select.value; select.innerHTML = users.map((user) => `<option value="${escapeHtml(user.id)}" ${user.id === selected ? "selected" : ""}>${escapeHtml(user.name)}</option>`).join(""); }
 
@@ -100,7 +103,7 @@ function render() {
 
   const health = [
     [state.managed ? "Personal number" : "Twilio", state.setup?.twilio, "Calling"], [state.managed ? "Shared AI" : "OpenAI", state.setup?.openai, "Agent"],
-    [state.managed ? "Device relay" : "Public tunnel", state.managed ? state.relayConnected : state.setup?.tunnel, state.managed ? "Outbound encrypted connection" : "Webhooks"], ["Google", state.setup?.google, "Email & calendar"],
+    [state.managed ? "Device relay" : "Public tunnel", state.managed ? state.relayConnected : state.setup?.tunnel, state.managed ? "Outbound encrypted connection" : "Webhooks"], ["Google tools", googleConnection.connected, googleConnection.available ? "Email & calendar · optional" : "Connector unavailable"],
     ["Accessibility", state.permissions?.accessibility, "Mac control"], ["Production", state.setup?.production, "Security mode"]
   ];
   $("#healthGrid").innerHTML = health.map(([name, ok, detail]) => `<div class="health-item ${ok ? "ok" : ""}"><i></i><b>${name}</b><small>${ok ? "Ready" : "Not configured"} · ${detail}</small></div>`).join("");
@@ -144,6 +147,19 @@ function toolLabel(name) {
   return labels[name] || name.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
+function toolRequirement(name) {
+  if (["create_calendar_event", "upload_google_drive"].includes(name)) return "Google connection";
+  if (name === "send_email") return "Google or Apple Mail";
+  if (name === "send_sms") return "Assigned SMS number";
+  if (name === "check_task_status") return "Screen Recording + SMS";
+  if (["visual_computer_task", "send_whatsapp_file"].includes(name)) return "Accessibility + Screen Recording";
+  if (["computer_action", "inspect_desktop_state", "macos_system_control"].includes(name)) return "Accessibility";
+  if (["play_youtube", "web_search", "browser_automation"].includes(name)) return "Chrome + internet";
+  if (name === "download_application_installer") return "Internet; Discord only";
+  if (["research_to_document", "research_to_spreadsheet"].includes(name)) return "Internet + AI allowance";
+  return "";
+}
+
 function renderTools() {
   const search = $("#toolSearch")?.value.trim().toLowerCase() || "";
   const popular = new Set(["find_files", "summarize_document", "open_application", "visual_computer_task", "browser_automation", "play_youtube", "send_email", "create_calendar_event", "macos_system_control", "emergency_lockdown", "run_workflow", "research_to_spreadsheet"]);
@@ -154,7 +170,8 @@ function renderTools() {
   $("#installedToolCount").textContent = (state.tools || []).length;
   $("#toolGrid").innerHTML = tools.map((tool) => {
     const needsConfirmation = tool.risk !== "read";
-    return `<article class="card tool-card" data-category="${tool.category}"><div class="tool-icon ${tool.category}">${({ files: "▤", apps: "⌘", web: "↗", communication: "◌", automation: "✦" })[tool.category]}</div><div class="tool-copy"><small>${escapeHtml(tool.category)}</small><h3>${escapeHtml(toolLabel(tool.name))}</h3><p>${escapeHtml(tool.description.replace(/\s*Read-only\.?$/i, ""))}</p></div><span class="tool-safety ${needsConfirmation ? "confirm" : "auto"}">${needsConfirmation ? "One confirmation" : "Automatic"}</span></article>`;
+    const requirement = toolRequirement(tool.name);
+    return `<article class="card tool-card" data-category="${tool.category}"><div class="tool-icon ${tool.category}">${({ files: "▤", apps: "⌘", web: "↗", communication: "◌", automation: "✦" })[tool.category]}</div><div class="tool-copy"><small>${escapeHtml(tool.category)}</small><h3>${escapeHtml(toolLabel(tool.name))}</h3><p>${escapeHtml(tool.description.replace(/\s*Read-only\.?$/i, ""))}</p></div><span class="tool-safety ${needsConfirmation ? "confirm" : "auto"}">${needsConfirmation ? "One confirmation" : "Automatic"}${requirement ? ` · ${escapeHtml(requirement)}` : ""}</span></article>`;
   }).join("");
   $("#toolEmpty").hidden = tools.length > 0;
 }
@@ -211,7 +228,11 @@ async function refresh() {
       api("/api/billing").catch(() => null),
       api("/api/account").catch(() => ({ signedIn: false }))
     ]);
-    state = { ...nextState, permissions, billing, account };
+    const selectedId = nextState.users?.find((user) => user.id === $("#userSelect")?.value)?.id || nextState.users?.[0]?.id;
+    const googleConnection = selectedId
+      ? await api(`/api/google/status?user=${encodeURIComponent(selectedId)}`).catch((error) => ({ available: false, connected: false, pending: false, error: error.message }))
+      : { available: Boolean(nextState.googleConfigured), connected: false, pending: false };
+    state = { ...nextState, permissions, billing, account, googleConnection };
     render();
   }
   catch { $("#connectionText").textContent = "Agent disconnected"; $(".status .dot").style.background = "#ff7185"; }
@@ -223,6 +244,40 @@ $("#billingAction")?.addEventListener("click", async () => {
     const managing = state.billing?.hasSubscription || ["active", "trialing", "grace"].includes(state.billing?.state);
     const result = await api(managing ? "/api/billing/portal" : "/api/billing/checkout", { method: "POST", body: "{}" });
     window.open(result.url, "_blank", "noopener");
+  } catch (error) { notify(error.message, true); }
+});
+
+$("#googleConnect")?.addEventListener("click", async (event) => {
+  event.preventDefault();
+  const user = (state.users || []).find((item) => item.id === $("#userSelect")?.value) || state.users?.[0];
+  if (!user) return notify("Create your DialDo profile first.", true);
+  if (!state.googleConnection?.available) return notify("Google email and calendar access is not available on this installation.", true);
+  if (state.googleConnection?.pending) return notify("Finish the Google window that is already open.");
+  try {
+    state.googleConnection = { ...state.googleConnection, pending: true, error: undefined }; render();
+    const result = await api("/api/google/start", { method: "POST", body: JSON.stringify({ userId: user.id }) });
+    window.open(result.url, "_blank", "noopener");
+    notify("Approve Email, Calendar, and app-created Drive file access in Google.");
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const connection = await api(`/api/google/status?user=${encodeURIComponent(user.id)}`);
+      state.googleConnection = connection; render();
+      if (connection.connected) { notify("Google email and calendar connected."); return; }
+      if (!connection.pending && connection.error) throw new Error(connection.error);
+    }
+    throw new Error("Google connection timed out. Try again.");
+  } catch (error) {
+    state.googleConnection = { ...state.googleConnection, pending: false, error: error.message }; render(); notify(error.message, true);
+  }
+});
+
+$("#googleDisconnect")?.addEventListener("click", async () => {
+  const user = (state.users || []).find((item) => item.id === $("#userSelect")?.value) || state.users?.[0];
+  if (!user) return;
+  try {
+    await api("/api/google", { method: "DELETE", body: JSON.stringify({ userId: user.id }) });
+    state.googleConnection = { available: true, connected: false, pending: false }; render();
+    notify("Google email and calendar disconnected.");
   } catch (error) { notify(error.message, true); }
 });
 
@@ -485,7 +540,7 @@ function connectEvents() {
   ws.onclose = () => setTimeout(connectEvents, 1500);
 }
 refresh(); connectEvents();
-$("#userSelect").addEventListener("change", () => { demoTaskId = null; render(); });
+$("#userSelect").addEventListener("change", () => { demoTaskId = null; void refresh(); });
 
 $("#clearHistory").addEventListener("click", async () => {
   if (!window.confirm("Clear all local call and task history? This cannot be undone.")) return;

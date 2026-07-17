@@ -6,7 +6,7 @@ For more than one Mac, deploy the central service from `Dockerfile.control-plane
 
 ## Production checklist
 
-1. Install Node.js 22.5 or newer. SQLite is launched with Node's `--experimental-sqlite` flag on Node 22; newer Node releases may no longer require the flag. Copy `.env.example` to `.env` and set `NODE_ENV=production`.
+1. Install Node.js 22.12 or newer. SQLite is launched with Node's `--experimental-sqlite` flag on Node 22; newer Node releases may no longer require the flag. Copy `.env.example` to `.env` and set `NODE_ENV=production`.
 2. Set `OPENAI_API_KEY`. Start with `SPEECH_PROVIDER=openai`; switch to local speech only after benchmarking the machine.
 3. Create a named Cloudflare Tunnel pointing to `http://127.0.0.1:8787`. A quick tunnel changes URL after restart and is unsuitable for the phone webhook.
 4. Set `PUBLIC_BASE_URL`, Twilio credentials, and `PHONE_MODE=twilio-media`. Run `npm run doctor`.
@@ -14,11 +14,11 @@ For more than one Mac, deploy the central service from `Dockerfile.control-plane
 6. Build and test with `npm run check`. On macOS, run `npm run install:service` to install the per-user LaunchAgent.
 7. In the local dashboard's Setup view, grant DialDo Accessibility and Automation for supported app control, Full Disk Access only when the user's chosen workspace requires it, and Screen Recording only for screenshot-guided visual control. App Management is only relevant if a requested workflow installs, updates, or deletes another application bundle. Restart DialDo after changing Screen Recording permission.
 8. Configure provider spend alerts, call-duration limits, and an operational contact.
-9. Edit `workflows.json` so morning/evening app names, websites, repository directory, and media links match the owner. Defaults are examples and continue past missing optional apps.
+9. Review `workflows.json` and adapt the morning/evening templates to the owner. The defaults use built-in Mac apps and continue past unavailable controls.
 
 ## Google email and calendar
 
-Create a Google Cloud OAuth Desktop client, enable Gmail and Calendar APIs, and add the client ID/secret to `.env`. Start DialDo and open `http://127.0.0.1:8787/auth/google/start?user=<id>`. Each refresh token is stored in macOS Keychain under service `google-refresh-token`, account `dialdo:<id>`.
+Managed installations use the hosted Web OAuth client already configured for DialDo account login. Enable Gmail, Calendar, and Drive APIs, then use **Setup → Email & calendar → Connect Google**; the gateway completes the client-secret exchange and the Mac stores the returned refresh token in Keychain. A standalone self-hosted installation may instead configure a Google OAuth Desktop client with `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and the loopback redirect URI from `.env.example`.
 
 Only `gmail.send`, `calendar.events`, and `drive.file` scopes are requested. The app cannot read the mailbox or calendar; Drive access is limited to files created or opened by this app under Google's `drive.file` scope.
 

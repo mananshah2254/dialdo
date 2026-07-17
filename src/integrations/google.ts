@@ -5,6 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import type { AppConfig } from "../config.js";
 import { logger } from "../logger.js";
+import { managedRequest } from "../managed-api.js";
 
 const execFileAsync = promisify(execFile);
 const SCOPES = [
@@ -20,13 +21,43 @@ function mimeType(file: string) {
 export class GoogleService {
   private states = new Map<string, { expiresAt: number; userId: string }>();
   private cached = new Map<string, { token: string; expiresAt: number }>();
+  private connectionCache = new Map<string, boolean>();
+  private pendingManaged = new Map<string, { attemptId: string; secret: string; expiresAt: number }>();
+  private connectionErrors = new Map<string, string>();
 
   constructor(private config: AppConfig) {}
 
-  configured() { return Boolean(this.config.google.clientId && this.config.google.clientSecret); }
+  private managed() {
+    return Boolean(this.config.controlPlane.url && this.config.controlPlane.deviceId && this.config.controlPlane.deviceToken);
+  }
 
-  authorizationUrl(userId: string) {
-    if (!this.config.google.clientId) throw new Error("GOOGLE_CLIENT_ID is not configured.");
+  configured() { return this.managed() || Boolean(this.config.google.clientId && this.config.google.clientSecret); }
+
+  async connectionStatus(userId: string) {
+    let connected = this.connectionCache.get(userId);
+    if (connected === undefined) {
+      connected = Boolean(await this.loadRefreshToken(userId)); this.connectionCache.set(userId, connected);
+    }
+    return {
+      available: this.configured(), connected,
+      pending: this.pendingManaged.has(userId),
+      ...(this.connectionErrors.get(userId) ? { error: this.connectionErrors.get(userId) } : {})
+    };
+  }
+
+  async authorizationUrl(userId: string) {
+    if (this.managed()) {
+      const attempt = await managedRequest<{
+        attemptId: string; secret: string; expiresAt: string; url: string;
+      }>(this.config, "/v1/google/start", { method: "POST", body: {} });
+      this.pendingManaged.set(userId, {
+        attemptId: attempt.attemptId, secret: attempt.secret, expiresAt: new Date(attempt.expiresAt).getTime()
+      });
+      this.connectionErrors.delete(userId);
+      void this.pollManagedAuthorization(userId);
+      return attempt.url;
+    }
+    if (!this.config.google.clientId) throw new Error("Google email and calendar access is not configured for this installation.");
     const state = randomBytes(24).toString("hex");
     this.states.set(state, { expiresAt: Date.now() + 10 * 60_000, userId });
     const query = new URLSearchParams({
@@ -39,6 +70,42 @@ export class GoogleService {
       state
     });
     return `https://accounts.google.com/o/oauth2/v2/auth?${query}`;
+  }
+
+  private async pollManagedAuthorization(userId: string) {
+    while (true) {
+      const pending = this.pendingManaged.get(userId);
+      if (!pending) return;
+      if (Date.now() >= pending.expiresAt) {
+        this.pendingManaged.delete(userId); this.connectionErrors.set(userId, "Google connection expired. Try again."); return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      try {
+        const result = await managedRequest<{
+          status: "pending" | "complete" | "failed"; refreshToken?: string; email?: string; error?: string;
+        }>(this.config, "/v1/google/status", {
+          method: "POST", body: { attemptId: pending.attemptId, secret: pending.secret }
+        });
+        if (result.status === "pending") continue;
+        if (result.status === "failed") {
+          this.pendingManaged.delete(userId); this.connectionErrors.set(userId, result.error || "Google connection failed."); return;
+        }
+        if (!result.refreshToken) throw new Error("Google completed authorization without a refresh token.");
+        await this.saveRefreshToken(userId, result.refreshToken);
+        await managedRequest(this.config, "/v1/google/ack", {
+          method: "POST", body: { attemptId: pending.attemptId, secret: pending.secret }
+        }).catch(() => ({}));
+        this.pendingManaged.delete(userId); this.connectionErrors.delete(userId);
+        logger.info({ userId }, "Google email and calendar connected");
+        return;
+      } catch (error) {
+        const statusCode = Number((error as { statusCode?: number }).statusCode ?? 0);
+        if (statusCode >= 500 || statusCode === 429 || statusCode === 0) continue;
+        this.pendingManaged.delete(userId);
+        this.connectionErrors.set(userId, error instanceof Error ? error.message : "Google connection failed.");
+        return;
+      }
+    }
   }
 
   async completeAuthorization(code: string, state: string) {
@@ -129,6 +196,13 @@ export class GoogleService {
     if (cached && cached.expiresAt > Date.now() + 60_000) return cached.token;
     const refreshToken = await this.loadRefreshToken(userId);
     if (!refreshToken) throw new Error("Google is not connected. Open Setup and connect Google first.");
+    if (this.managed()) {
+      const value = await managedRequest<{ accessToken: string; expiresIn: number }>(this.config, "/v1/google/token", {
+        method: "POST", body: { refreshToken }
+      });
+      this.cached.set(userId, { token: value.accessToken, expiresAt: Date.now() + value.expiresIn * 1000 });
+      return value.accessToken;
+    }
     const response = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
@@ -161,6 +235,17 @@ export class GoogleService {
   private async saveRefreshToken(userId: string, token: string) {
     if (process.platform !== "darwin") throw new Error("Set GOOGLE_REFRESH_TOKEN manually on this platform; automatic storage currently requires macOS Keychain.");
     await execFileAsync("security", ["add-generic-password", "-U", "-a", `dialdo:${userId}`, "-s", "google-refresh-token", "-w", token]);
+    this.connectionCache.set(userId, true);
     logger.info({ userId }, "Google refresh token stored in macOS Keychain");
+  }
+
+  async disconnect(userId: string) {
+    if (this.config.google.refreshToken) throw new Error("Disconnect Google by removing GOOGLE_REFRESH_TOKEN from the environment.");
+    if (process.platform !== "darwin") throw new Error("Disconnect Google by removing the configured refresh token from this installation.");
+    this.cached.delete(userId); this.connectionCache.set(userId, false); this.pendingManaged.delete(userId); this.connectionErrors.delete(userId);
+    for (const account of [`dialdo:${userId}`, `callpilot:${userId}`]) {
+      await execFileAsync("security", ["delete-generic-password", "-a", account, "-s", "google-refresh-token"]).catch(() => undefined);
+    }
+    return { ok: true };
   }
 }

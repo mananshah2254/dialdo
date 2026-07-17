@@ -22,11 +22,22 @@ describe("managed control plane", () => {
     await new Promise<void>((resolve) => created.server.listen(0, "127.0.0.1", resolve));
     const port = (created.server.address() as AddressInfo).port; const origin = `http://127.0.0.1:${port}`;
     try {
+      const health = await fetch(`${origin}/health`);
+      expect(health.status).toBe(200);
+      expect(health.headers.get("strict-transport-security")).toContain("max-age=31536000");
+      expect(health.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(health.headers.get("x-frame-options")).toBe("DENY");
+      expect(health.headers.get("cache-control")).toBe("no-store");
+      expect(health.headers.get("x-powered-by")).toBeNull();
       const denied = await fetch(`${origin}/v1/enroll`, { method: "POST", headers: { "content-type": "application/json", "x-enrollment-code": "wrong-code-value" }, body: JSON.stringify({ deviceId, deviceToken, label: "Test Mac" }) });
       expect(denied.status).toBe(403);
       const enrolled = await fetch(`${origin}/v1/enroll`, { method: "POST", headers: { "content-type": "application/json", "x-enrollment-code": enrollmentCode }, body: JSON.stringify({ deviceId, deviceToken, label: "Test Mac" }) });
       expect(enrolled.status).toBe(201);
       const unauthorized = await fetch(`${origin}/v1/device`); expect(unauthorized.status).toBe(401);
+      const unauthorizedGoogle = await fetch(`${origin}/v1/google/start`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      expect(unauthorizedGoogle.status).toBe(401);
+      const missing = await fetch(`${origin}/v1/does-not-exist`);
+      expect(missing.status).toBe(404); expect(await missing.json()).toEqual({ error: "Endpoint not found." });
       const blockedModel = await fetch(`${origin}/v1/openai/responses`, {
         method: "POST", headers: { authorization: `Bearer ${deviceId}.${deviceToken}`, "content-type": "application/json" },
         body: JSON.stringify({ model: "unrestricted-expensive-model", input: "test" })
@@ -92,6 +103,7 @@ describe("managed control plane", () => {
 
   it("starts a PKCE-protected Google account sign-in for an unpaired Mac", async () => {
     directory = await mkdtemp(path.join(os.tmpdir(), "dialdo-gateway-google-auth-test-"));
+    const deviceId = randomUUID(); const deviceToken = randomBytes(32).toString("hex");
     const created = await createControlPlane({
       PORT: 8080, CONTROL_PLANE_PUBLIC_URL: "https://voice.example.com", CONTROL_PLANE_DATA_DIR: directory, BILLING_ENABLED: "false",
       CONTROL_PLANE_ENROLLMENT_CODE: "correct-installation-code", CONTROL_PLANE_AI_RPM: 10, CONTROL_PLANE_MAX_CALL_SECONDS: 300,
@@ -103,7 +115,7 @@ describe("managed control plane", () => {
     try {
       const started = await fetch(`${origin}/v1/auth/google/start`, {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ deviceId: randomUUID(), deviceToken: randomBytes(32).toString("hex"), label: "New Mac", acceptTerms: true })
+        body: JSON.stringify({ deviceId, deviceToken, label: "New Mac", acceptTerms: true })
       });
       expect(started.status).toBe(201);
       const attempt = await started.json() as { attemptId: string; secret: string; url: string };
@@ -113,6 +125,26 @@ describe("managed control plane", () => {
         body: JSON.stringify({ attemptId: attempt.attemptId, secret: attempt.secret })
       });
       expect(await status.json()).toEqual({ status: "pending" });
+
+      const state = new URL(attempt.url).searchParams.get("state")!;
+      created.store.completeAuthAttempt(state, { subject: "google-user-1", email: "owner@example.com", name: "Owner" });
+      const workspace = await fetch(`${origin}/v1/google/start`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${deviceId}.${deviceToken}`, "content-type": "application/json" },
+        body: "{}"
+      });
+      expect(workspace.status).toBe(201);
+      const workspaceAttempt = await workspace.json() as { attemptId: string; secret: string; url: string };
+      const workspaceUrl = new URL(workspaceAttempt.url);
+      expect(workspaceUrl.searchParams.get("redirect_uri")).toBe("https://voice.example.com/v1/auth/google/callback");
+      expect(workspaceUrl.searchParams.get("scope")).toContain("gmail.send");
+      expect(workspaceUrl.searchParams.get("scope")).toContain("calendar.events");
+      const workspaceStatus = await fetch(`${origin}/v1/google/status`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${deviceId}.${deviceToken}`, "content-type": "application/json" },
+        body: JSON.stringify({ attemptId: workspaceAttempt.attemptId, secret: workspaceAttempt.secret })
+      });
+      expect(await workspaceStatus.json()).toEqual({ status: "pending" });
     } finally {
       await new Promise<void>((resolve) => created.server.close(() => resolve())); created.store.close();
     }

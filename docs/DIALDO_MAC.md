@@ -18,7 +18,7 @@ DialDo has separate installers for Apple Silicon and Intel Macs running macOS 12
    - Ad-hoc development builds do not have a stable Apple signing identity. macOS can therefore ask again after each rebuild because it cannot prove the replacement app is the same publisher. This cannot be bypassed securely in application code; Developer ID signing and notarization are the production fix.
 4. In **System Settings → Privacy & Security**, grant DialDo only the permissions needed for the enabled tools:
    - Accessibility for keyboard, mouse, app, brightness, and volume control.
-   - App Management so DialDo can open and manage supported applications during an approved task.
+   - App Management only when an approved task installs, updates, or removes an application bundle. Ordinary opening and control use Accessibility and Automation instead.
    - Automation when macOS asks to control Finder, browsers, Mail, or other apps. The onboarding button sends a harmless Finder request first so DialDo appears in this pane.
    - Screen Recording for screenshot-guided tasks and render checks.
    - Full Disk Access only when the selected workflow must reach protected folders. Prefer a normal workspace without it.

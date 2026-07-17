@@ -14,7 +14,7 @@ describe("integration intent resolution", () => {
   it("uses the profile email and fuzzy-matches a spoken attachment name", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "dialdo-email-")); created.push(root); const attachment = path.join(root, "Manan_Q3 Pitch.pptx"); await writeFile(attachment, "presentation");
     let sent: { to: string; attachments: string[] } | undefined;
-    const google = { configured: () => true, sendEmail: async (_userId: string, to: string, _subject: string, _body: string, attachments: string[]) => { sent = { to, attachments }; return { ok: true, summary: "sent" }; } } as unknown as GoogleService;
+    const google = { configured: () => true, connectionStatus: async () => ({ available: true, connected: true, pending: false }), sendEmail: async (_userId: string, to: string, _subject: string, _body: string, attachments: string[]) => { sent = { to, attachments }; return { ok: true, summary: "sent" }; } } as unknown as GoogleService;
     const registry = createRegistry({ ...config, workspaceRoot: root }, google);
     const context: ToolContext = { caller: "+13125550101", taskId: "test", userId: "test", workspaceRoot: root, preferredEmail: "owner@example.com" };
     const result = await registry.get("send_email")!.execute({ subject: "Q3 Pitch", body: "Attached.", attachments: ["Q3 Pitch.pptx"] }, context);

@@ -67,7 +67,8 @@ export function registerIntegrationTools(registry: ToolRegistry, config: AppConf
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return { ok: false, summary: "I need the recipient's email address; no profile email is configured." };
       const attachments = Array.isArray(input.attachments) ? await Promise.all(input.attachments.slice(0, 5).map((file) => attachmentPath(file, context.workspaceRoot))) : [];
       const subject = String(input.subject ?? "").slice(0, 200); const body = String(input.body ?? "").slice(0, 20_000);
-      return google.configured() ? google.sendEmail(context.userId, to, subject, body, attachments) : sendWithAppleMail(to, subject, body, attachments);
+      const googleStatus = await google.connectionStatus(context.userId);
+      return googleStatus.connected ? google.sendEmail(context.userId, to, subject, body, attachments) : sendWithAppleMail(to, subject, body, attachments);
     }
   };
 
@@ -99,6 +100,8 @@ export function registerIntegrationTools(registry: ToolRegistry, config: AppConf
       }, required: ["summary", "start", "end"], additionalProperties: false
     },
     async execute(input, context) {
+      const googleStatus = await google.connectionStatus(context.userId);
+      if (!googleStatus.connected) return { ok: false, summary: "Connect Google Email & Calendar in DialDo Setup before creating calendar events." };
       const start = String(input.start); const end = String(input.end);
       if (!Number.isFinite(Date.parse(start)) || !Number.isFinite(Date.parse(end)) || Date.parse(end) <= Date.parse(start)) {
         return { ok: false, summary: "Event start and end must be valid ISO times, with end after start." };
@@ -118,6 +121,8 @@ export function registerIntegrationTools(registry: ToolRegistry, config: AppConf
     risk: "external",
     inputSchema: { type: "object", properties: { path: { type: "string" }, folderId: { type: "string" } }, required: ["path"], additionalProperties: false },
     async execute(input, context) {
+      const googleStatus = await google.connectionStatus(context.userId);
+      if (!googleStatus.connected) return { ok: false, summary: "Connect Google Email & Calendar in DialDo Setup before uploading to Drive." };
       const file = workspacePath(input.path, context.workspaceRoot);
       return google.uploadFile(context.userId, file, input.folderId ? String(input.folderId).slice(0, 200) : undefined);
     }
