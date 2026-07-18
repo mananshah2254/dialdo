@@ -1,161 +1,348 @@
 # DialDo
 
-DialDo is a local-first desktop and web voice agent. Every user has a dedicated inbound number and isolated profile. The dialed number selects that user's workspace, callers, PIN, model, Google account, notifications, and audit history before any tool can run.
+**Call your Mac from anywhere and ask it to complete a task.**
 
-For distribution, one shared gateway hostname routes each dialed number to the correct Mac over an outbound authenticated WebSocket. Twilio, OpenAI, Stripe, and Google OAuth client credentials stay on the gateway; each installer receives a random device credential after verified Google account sign-in.
+DialDo gives each user a personal phone number connected to their Mac. The user calls that number, speaks naturally, confirms the overall task once, and DialDo carries out the requested work on the computer. When the task finishes, DialDo gives a short spoken result and can send a completion notification.
 
-The same dashboard is also a standalone local web app. Its microphone button provides a zero-carrier-cost browser voice mode. See the researched [telephony options](docs/telephony-options.md) before choosing a number provider.
+Examples:
 
-## What works
+- “Find the newest PDF in Downloads, summarize it, and save the summary on my Desktop.”
+- “Open WhatsApp and send the budget PDF to Manan.”
+- “Research five coffee machines and save the results in an Excel file.”
+- “Open YouTube, search for a football stream, and play one result.”
+- “Find the Q3 presentation and email it to me.”
 
-- Real inbound calls through either Twilio ConversationRelay or lower-cost bidirectional Media Streams
-- Accuracy-first phone speech using `gpt-4o-transcribe` for full commands and `gpt-4o-mini-transcribe` only for short PIN/confirmation turns, with adaptive noise calibration, clipped-word pre-roll, contextual vocabulary, confidence filtering, and optional local whisper.cpp/Piper adapters. Task planning remains on the cheaper Nano/Mini models.
-- Live conversational transcripts and interruptible responses
-- Caller allowlisting, spoken PIN authentication, signed Twilio webhooks/WebSockets, and confirmation for side effects
-- Goal-directed task execution with an ordered outcome strategy, explicit success criteria, evidence after every step, safe recovery, one bounded task-wide approval before side effects, and a twelve-action outer loop guard
-- Concise conversational call behavior: short greetings, natural confirmations, three PIN attempts, expiring approvals, barge-in support, and 16-word maximum replies
-- Recursive file discovery, PDF/text reading and summarization, append-safe notes, file moves/copies/trash, and real Word document creation
-- Confidence-based spoken filename matching, including prefixes, separators, minor transcription errors, and newest Finder copies, with clarification across genuinely different matches
-- Current web research saved to a sourced document or formatted Excel workbook, isolated Chrome automation, fuzzy email attachments, SMS, and optional connected Gmail, Calendar, and app-created Drive files
-- Safe dictation into existing text, Markdown, and Word documents without replacing prior content or leaving an editor open
-- Read-only desktop/app/window inspection, semantic macOS controls, and screenshot-guided app control with an independent completion check as a last-resort fallback
-- Atomic emergency lockdown and conservative render/export/download checks with conditional shutdown or a temporary MMS screenshot
-- OpenAI Responses API tool selection, with a credential-free deterministic demo agent fallback
-- Local WAL-mode SQLite task and audit database
-- Per-user phone-number routing, scrypt-hashed PINs, workspaces, models, OAuth tokens, notifications, and OpenAI usage estimates
-- Gmail, SMS, or generic email-webhook completion notifications
-- Desktop dashboard plus an in-app simulator for testing without a phone account
-- A redesigned animated local control center with per-user numbers, live permissions, costs, tools, health, and audit history
-- Managed multi-Mac routing through one shared hostname, Google account pairing followed by a rate-limited invitation code, automatic number claiming, and restricted shared OpenAI/SMS proxy endpoints
+> **Project status:** DialDo 0.2.3 is a controlled beta for Apple Silicon Macs running macOS 12 or later. The current public beta is not yet Apple Developer ID signed or notarized, so macOS may show a security warning during installation.
 
-## Run locally
+[Website](https://dialdo.com) · [Download DialDo 0.2.3](https://github.com/mananshah2254/dialdo-downloads/releases/download/v0.2.3/DialDo-0.2.3.dmg) · [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Costs](docs/COSTS.md)
 
-Requires Node.js 22.12 or newer and `rg` (ripgrep) for content search.
+## How it works
+
+```text
+User calls their personal number
+              │
+              ▼
+        Twilio answers
+              │
+              ▼
+   Railway gateway receives the call
+              │
+              ▼
+  Gateway finds the Mac assigned to that number
+              │ encrypted outbound WebSocket
+              ▼
+       DialDo on the user's Mac
+              │
+        ┌─────┴─────┐
+        ▼           ▼
+ OpenAI understands  Local tools control files,
+ and plans the task  apps, browser and macOS
+        └─────┬─────┘
+              ▼
+     Result is checked and saved
+              │
+              ▼
+ Call ends and the user is notified
+```
+
+The important idea is that **the public phone service and the private computer are separated**:
+
+- The always-online gateway receives calls and keeps shared service credentials.
+- The Mac makes an outbound authenticated connection to the gateway.
+- The gateway does not expose a remote shell or directly browse the user’s files.
+- Files, applications, browser sessions, task history, and computer actions stay on the Mac.
+
+## What happens during a call
+
+1. **Routing:** Twilio sends the called number to the DialDo gateway.
+2. **Device lookup:** The gateway maps that personal number to one approved DialDo account and Mac.
+3. **Authentication:** DialDo checks the caller’s exact phone number and spoken PIN.
+4. **Transcription:** OpenAI converts the caller’s speech into text. Full commands use the more accurate transcription model; short PIN and confirmation replies use a faster model.
+5. **Understanding:** The agent turns the request into an objective, ordered steps, and clear success conditions.
+6. **One confirmation:** Before the first side effect, DialDo briefly describes the complete task and asks for one confirmation. Approved steps in that same task do not ask repeatedly.
+7. **Local execution:** Plugins search files, read PDFs, create documents, control apps, use Chrome, send messages, or call connected services.
+8. **Verification:** DialDo checks tool evidence before saying the task is complete. Opening WhatsApp alone, for example, does not prove that a file was sent.
+9. **Completion:** DialDo speaks a short result, sends the configured notification, records the audit result, and ends the call.
+
+## Technology used and why
+
+| Technology | What it does | Why DialDo uses it |
+|---|---|---|
+| **Electron** | Packages the dashboard and local agent as a Mac application | Users receive one normal Mac app and do not need to install Node.js |
+| **TypeScript + Node.js** | Runs the agent, APIs, tools, and desktop background service | One strongly typed language can power both the desktop app and gateway |
+| **Express** | Provides local and gateway HTTP endpoints | It is small, familiar, and easy to extend |
+| **Twilio** | Supplies personal phone numbers and live call audio | It has reliable programmable calling, signed webhooks, and number APIs |
+| **OpenAI transcription** | Converts telephone audio into text | Cloud speech is more accurate for names and multi-step requests than a small local model |
+| **OpenAI Responses API** | Plans tasks, chooses tools, and evaluates results | It supports structured tool calls and multi-step reasoning |
+| **OpenAI text-to-speech** | Produces the agent’s short spoken replies | It keeps the phone conversation natural without making the Mac synthesize audio |
+| **Railway + Docker** | Keeps the shared gateway online | Calls must be answered even when no website or developer computer is open |
+| **WebSockets** | Relays live audio and call events between the gateway and the correct Mac | A Mac can connect outward without opening a public inbound port |
+| **SQLite** | Stores accounts and subscriptions on the gateway and task history locally | It is lightweight, inexpensive, and requires no separate database server for the beta |
+| **Google OAuth** | Provides Google sign-in and optional Gmail, Calendar, and Drive permissions | Users can keep one account identity across reinstalls without sharing a password |
+| **Stripe** | Runs Checkout, subscriptions, and the billing portal | DialDo never needs to store card numbers |
+| **Playwright + macOS automation** | Controls existing Chrome sessions and approved Mac applications | Semantic tools are fast; visual automation remains available for unfamiliar interfaces |
+| **pdf-parse, docx, ExcelJS** | Reads PDFs and creates Word or Excel files | Documents can be handled directly instead of relying on fragile screen clicks |
+| **Pino** | Writes structured application logs | Logs stay compact and useful for debugging |
+| **Vitest** | Runs automated tests | Fast tests help protect authentication, billing, routing, and automation logic |
+| **Cloudflare** | Provides HTTPS/DNS for the public domains and hosts the marketing site | It keeps TLS and static hosting simple and inexpensive |
+| **GitHub Releases** | Hosts the downloadable DMG installer | It provides a stable public download with file integrity information |
+
+## Why we designed it this way
+
+### Local execution
+
+Computer control happens on the user’s Mac because that is where their files, logged-in applications, and permissions already exist. Uploading the entire desktop to a cloud machine would cost more and expose much more private information.
+
+### One shared gateway
+
+Every Mac cannot use the same hostname independently. The gateway receives the dialed Twilio number, selects the correct device, and relays only that call to that device. This lets many users share the infrastructure while keeping separate numbers, accounts, PINs, subscriptions, and computers.
+
+### Semantic tools first
+
+DialDo prefers direct tools such as “find a file,” “extract a PDF,” or “create a Word document.” These are faster, cheaper, and more reliable than clicking through an application visually. Screenshot-guided control is a bounded fallback when no direct integration exists.
+
+### Different AI models for different jobs
+
+The strongest speech model is used where accuracy matters most: understanding what the caller said. A lower-cost model handles simple planning, while a stronger model is reserved for complex, visual, or recovery tasks. This keeps the normal call inexpensive without removing the ability to solve harder requests.
+
+### Plugin architecture
+
+Every capability is a plugin with:
+
+- a unique name;
+- a plain-language description;
+- a JSON input schema;
+- a risk level; and
+- an execution function.
+
+The orchestrator applies confirmation, limits, logging, and completion checks around every plugin. New tools can therefore be added without rewriting the phone or security layers.
+
+## Current capabilities
+
+- Personal Twilio number per user
+- Google sign-in, invitation access code, allowed caller, and spoken PIN
+- Real-time call transcription and short spoken responses
+- File search with fuzzy filename matching
+- PDF and text extraction, summaries, notes, Word documents, and Excel workbooks
+- Application launching and bounded macOS control
+- Chrome browsing and web research
+- Gmail sending, Calendar events, and app-created Drive files after Google authorization
+- SMS/MMS and email completion notifications
+- WhatsApp contact and file-send workflow with visible completion checks
+- Predefined multi-step workflows from `workflows.json`
+- Local task history, evidence, estimated AI usage, and structured logs
+- Stripe subscription and usage-limit enforcement
+- Automatic restoration of an existing account and assigned number after reinstall
+
+## Install the beta
+
+1. Download [DialDo-0.2.3.dmg](https://github.com/mananshah2254/dialdo-downloads/releases/download/v0.2.3/DialDo-0.2.3.dmg).
+2. Open the DMG and drag **DialDo** into **Applications**.
+3. Open DialDo and continue with Google.
+4. Enter the private invitation access code.
+5. Enter the phone number allowed to call and choose a spoken PIN.
+6. Claim the personal number offered by DialDo.
+7. Approve Accessibility, Automation, Screen Recording, and any optional file access required for the tasks you want to run.
+8. Call the assigned number while the Mac is awake, online, and logged in.
+
+Because the beta is not yet notarized, Finder may require **Control-click DialDo → Open** on the first launch. Do not disable Gatekeeper or weaken Keychain security.
+
+## Beginner development setup
+
+### Requirements
+
+- macOS for computer-control features
+- Node.js 22.12 or newer
+- npm
+- `rg` (ripgrep) for fast file-content search
+- Git
+
+### Start the local app
 
 ```bash
-npm install
+git clone https://github.com/mananshah2254/dialdo.git
+cd dialdo
+npm ci
 cp .env.example .env
 npm run dev
 ```
 
-Run `npm run doctor` before going live. On macOS, `npm run install:service` builds and installs a per-user LaunchAgent so DialDo restarts automatically after login.
+DialDo can start without provider credentials using its deterministic demo agent. Real phone calls, cloud transcription, Gmail, and notifications require the corresponding credentials in `.env`.
 
-For the service without the Electron window, use `npm run dev:server`, then open [http://127.0.0.1:8787](http://127.0.0.1:8787).
+Never commit `.env`. It is already excluded by `.gitignore`.
 
-## Install the Mac app
+### Useful commands
 
-Build the Apple Silicon installer with `npm run dist:mac`, the Intel installer with `npm run dist:mac:x64`, or both with `npm run dist:mac:all`. Distribute the matching architecture-specific installer so current Apple Silicon macOS releases do not warn about bundled Intel helpers. First run asks for Google account sign-in, the phone allowed to call, and a voice PIN. DialDo automatically selects the managed gateway, local owner and home folder, area code, low-cost model, SMS notifications, launch at login, and dedicated number before showing the unavoidable macOS permission buttons. Provider keys are never copied to the destination Mac, and Node.js is not required there.
+| Command | Purpose |
+|---|---|
+| `npm run dev` | Build and open the Electron desktop app |
+| `npm run dev:server` | Run only the local background server |
+| `npm run dev:control-plane` | Run the public gateway locally for development |
+| `npm run doctor` | Check local configuration and provider readiness |
+| `npm test` | Run the automated test suite |
+| `npm run check` | Type-check, validate browser JavaScript, and run all tests |
+| `npm run test:live` | Exercise configured live providers and real integrations |
+| `npm run dist:mac` | Build the Apple Silicon Mac installer |
+| `npm run dist:mac:x64` | Build the Intel Mac installer |
 
-If the older `com.callpilot.agent` LaunchAgent already owns port 8787, the Mac app recognizes and stops that exact legacy service before retrying. It never terminates an unrelated process using the port.
+`npm run test:live` can make real paid API requests. Use test credentials and provider spending limits.
 
-See [Mac app installation and distribution](docs/DIALDO_MAC.md) and [managed multi-Mac deployment](docs/MANAGED_SERVICE.md). Public distribution requires Apple Developer ID signing and notarization; a local unsigned build must be opened with Finder's **Open** command.
+## Environment configuration
 
-## Administration dashboard
+Start with `.env.example` for a self-hosted Mac or `.env.control-plane.example` for the shared gateway.
 
-The local dashboard is the primary control plane. It includes:
+The main groups are:
 
-- User creation and editing with personal workspaces, approved callers, voice PINs, model selection, and notifications
-- One-click onboarding that reuses an unassigned owned Twilio number when possible, otherwise purchases the first available number in the chosen area code, configures its webhook, and creates the isolated profile atomically
-- Per-user personal-number inventory search and an explicit two-step Twilio purchase confirmation
-- User access disabling that preserves tasks and audit history
-- Actual OpenAI input/output tokens and estimated spend by task and user
-- Local-speech and cloud-speech monthly projections
-- Call simulator, history, tool inventory, provider health, and integration setup
+| Group | Important variables |
+|---|---|
+| Local service | `PORT`, `DATA_DIR`, `WORKSPACE_ROOT`, `LOG_LEVEL` |
+| Caller security | `ALLOWED_CALLERS`, `PAIRING_PIN`, `REQUIRE_PIN` |
+| Twilio | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `PHONE_MODE` |
+| OpenAI | `OPENAI_API_KEY`, planning models, transcription model, and TTS settings |
+| Google | OAuth client ID, secret, redirect URI, and optional refresh token |
+| Notifications | `NOTIFY_CHANNEL`, `NOTIFY_TO`, and optional email webhook |
+| Managed device | `CONTROL_PLANE_URL`, `DEVICE_ID`, `DEVICE_TOKEN` |
+| Billing | Stripe key, price, webhook secret, launch date, grace period, and monthly limits |
 
-The dashboard API is loopback-only by default. Do not publish it on the public internet. The public tunnel should route only Twilio webhook/media paths and the random, one-hour `/public-artifacts/` image path used for requested MMS screenshots.
+Store production secrets in Railway or another deployment secret manager. Do not put keys in source code, screenshots, support messages, or release files. If a key is exposed, rotate it immediately.
 
-## High-impact workflows
+## Managed gateway deployment
 
-DialDo can chain the common away-from-keyboard jobs directly: fuzzy-find a presentation and email it to the profile address; summarize a meeting PDF and text the actual summary; research current pricing into a sourced Excel workbook; append dictation without overwriting a note; open media, control volume/brightness, manage apps; or run an owner-defined morning/evening routine. Each free-form request becomes an objective, an adaptable ordered strategy, and observable completion criteria, so suggested clicks are treated as context rather than a script. After every action the planner must label every criterion `met`, `unmet`, or `blocked` and cite direct tool evidence before it can finish. Semantic tools handle these cheaply and reliably. `visual_computer_task` can open an unfamiliar signed-in app, inspect screenshots, operate it, and run a separate visible-outcome check only when semantic tools cannot do the job.
+The production gateway is built from `Dockerfile.control-plane` and configured by `railway.json`.
 
-Budget mode uses GPT-5.4 Nano for quick planning and GPT-5.4 Mini only for chained, screenshot-guided, or recovery work. The engine still keeps the original request, required outcomes, criteria, file paths, and action evidence in explicit task memory. This lower-cost configuration is intended for short, clearly described tasks; long, ambiguous, or heavily visual workflows may need clarification or stop before completion. One side-effecting workflow holds the local Mac control lease at a time, so simultaneous callers cannot interleave app, file-write, messaging, or power actions.
+At a high level:
 
-WhatsApp file delivery has a dedicated semantic tool: it fuzzy-resolves the requested local file, opens the exact contact or group, handles the macOS file picker, sends once, and requires visual proof of the sent file bubble. Merely opening WhatsApp can never satisfy a send request.
+1. Deploy the Dockerfile to one Railway service.
+2. Attach a persistent volume at `/data` for the gateway SQLite database.
+3. Add the variables from `.env.control-plane.example` as Railway secrets.
+4. Point the HTTPS voice hostname to that service.
+5. Configure Twilio voice webhooks to `/twilio/voice`.
+6. Configure the Google OAuth callback.
+7. Configure the Stripe webhook and hosted Customer Portal.
+8. Confirm `GET /health` reports the required services as configured.
 
-PDF-to-Desktop summaries are one bounded semantic action when the source is known: DialDo fuzzy-resolves the filename, extracts the PDF without screen scraping, covers the full document (chunking unusually long text), creates a new non-overwriting `.txt` summary on the real Desktop, and opens the requested files. If only a filename is known, it searches first. Image-only scans stop with an OCR-needed result.
+The beta intentionally runs one gateway instance because active device presence is held in memory and account data is stored in SQLite. Multiple gateway replicas require shared presence/routing and a network database.
 
-`workflows.json` supports both legacy allowlisted commands and 1–12 semantic `steps`. The included `morning_setup` and `evening_mode` templates use built-in Mac apps, bounded volume/brightness controls, and one YouTube result. Edit them to match the owner's actual routine.
+Read [Managed service deployment](docs/MANAGED_SERVICE.md) before changing production infrastructure.
 
-The full bounded task objective is described and confirmed once before its first side effect; that approval covers only the planned substeps of that task and never a later unrelated request. Visual operation stops at credentials, CAPTCHA, purchases, permissions, security settings, deletion, power controls, ambiguity, repeated actions without progress, or its step limit. Those boundaries are deliberate.
+## Project structure
 
-Call confirmations name the actual effect and target—such as “send an email to boss@example.com”—instead of exposing internal tool names. Conflicting language such as “yes, but don’t” cancels. A short “Working on it” cue is played after authorization for longer workflows; final replies report only the outcome.
+```text
+src/
+  desktop.ts                 Electron app and Mac lifecycle
+  control-plane.ts           Public managed gateway
+  device-relay.ts            Authenticated gateway-to-Mac connection
+  orchestrator.ts            Planning, approval, execution and verification
+  speech.ts / audio.ts       Transcription, speech and phone audio handling
+  security.ts                Caller, PIN, path and action policy
+  billing.ts                 Stripe entitlement and usage rules
+  integrations/google.ts     Gmail, Calendar and Drive authorization
+  plugins/                   Files, documents, apps, browser and workflows
 
-The Media Streams path keeps 360 ms of audio before speech detection so initial consonants and short filenames are not clipped, adapts its threshold to the call's noise floor, waits through natural pauses, and uses a stricter sustained threshold for barge-in while the agent is speaking. The transcription prompt includes the prior caller command for continuity, but known silence hallucinations and prompt leakage are rejected before they can reach the agent. A rejected utterance gets one short repeat request instead of silence. Common plans expose only the relevant capability schemas to the model, reducing prompt size while retaining a full-tool fallback for genuinely vague requests.
-
-## Connect a phone number
-
-1. Create a named Cloudflare Tunnel to port 8787 and set its stable HTTPS origin as `PUBLIC_BASE_URL`.
-2. Set `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`. Choose `PHONE_MODE=twilio-media` for the lowest ongoing cost or `twilio-relay` for the simplest managed speech path.
-3. Recommended: open **Users & numbers → Onboard user**, enter the identity, exact approved caller, PIN, local workspace, and preferred US area code, acknowledge the provider charge, then click **Create user & connect number**. DialDo first reuses an unassigned owned number in that area code; only if none exists does it purchase one. It configures the webhook and stores the profile in the same guarded request. Retrying the same request cannot purchase a duplicate number.
-4. For terminal-only installations, create a user manually. The PIN is read from the environment so it does not appear in shell arguments or process listings:
-
-```bash
-DIALDO_USER_PIN=2468 npm run users -- add \
-  --id=alice --name="Alice" --callers=+13125550101 \
-  --workspace=/Users/alice/Documents --model=gpt-5.4-nano \
-  --notify=email --notify-to=alice@example.com
+public/                      Local dashboard and onboarding interface
+tests/                       Automated unit and integration tests
+docs/                        Detailed architecture, security and operations
+scripts/                     Packaging and Mac service helpers
+workflows.json               Editable multi-step workflow definitions
+Dockerfile.control-plane     Production gateway container
+railway.json                 Railway build and health-check configuration
 ```
 
-5. Search for numbers without buying one: `npm run provision:twilio -- --user=alice --area-code=312`.
-6. Purchase and assign the first result only when ready: `npm run provision:twilio -- --user=alice --area-code=312 --purchase`.
-7. Repeat for every user, restart DialDo, then call each assigned number.
+## Adding a plugin
 
-Twilio requires the ConversationRelay WebSocket to use `wss://`. Keep the tunnel URL stable in production. The app validates signed Twilio HTTP webhooks whenever both the auth token and public URL are configured.
-
-## Security model
-
-- Each profile has its own exact E.164 caller allowlist and scrypt-hashed spoken PIN. An unassigned dialed number is denied.
-- Tools declare `read`, `external`, or `dangerous` risk. Anything above read-only requires an explicit “confirm” utterance for that specific proposed action.
-- Built-in file tools are constrained to `WORKSPACE_ROOT`; paths cannot escape it.
-- Processes are spawned with argument arrays and no shell interpolation.
-- URLs are limited to HTTPS links. Screenshot-guided control is a fallback and refuses credentials, payments, permission/security changes, deletion, and power controls.
-- `.env` is ignored by Git. Google refresh tokens are stored per user in macOS Keychain; managed setup uses the gateway only for OAuth exchange and short-lived access-token refresh. SQLite task history remains local under `DATA_DIR`.
-
-Third-party plugins are trusted local code. Review them before installation; the runtime does not provide a hardened OS sandbox around plugin JavaScript.
-
-## Add a plugin
-
-Create a `ToolDefinition` and register it in `createRegistry()` in `src/plugins/builtins.ts`:
+Register a `ToolDefinition` in the plugin registry. This simplified example creates a safe read-only tool:
 
 ```ts
 registry.register({
-  name: "my_workflow",
-  description: "Run a predefined, bounded workflow.",
-  risk: "external",
+  name: "project_status",
+  description: "Read the current status of a project.",
+  risk: "read",
   inputSchema: {
     type: "object",
-    properties: { project: { type: "string" } },
+    properties: {
+      project: { type: "string" }
+    },
     required: ["project"],
     additionalProperties: false
   },
-  async execute(input, context) {
-    return { ok: true, summary: `Finished ${input.project}` };
+  async execute(input) {
+    return {
+      ok: true,
+      summary: `${input.project} is ready.`
+    };
   }
 });
 ```
 
-The schema is exposed to the agent automatically, the risk policy is enforced by the orchestrator, and every invocation is included in the local audit trail.
+The agent receives the schema automatically. The orchestrator still controls risk, confirmation, time limits, evidence, and audit logging.
 
-## Architecture
+## Security model
 
-```text
-Phone → Twilio number → ConversationRelay or Media Streams
-                           ⇅ signed secure WebSocket tunnel
-                    Local DialDo service
-                     ├─ allowlist + PIN + confirmation policy
-                     ├─ agent brain / intent routing
-                     ├─ plugin tool registry
-                     ├─ SQLite audit store
-                     ├─ Google + browser + OS integrations
-                     └─ email / SMS notifier
-```
+DialDo can control a real computer, so security is part of the architecture rather than an optional feature.
 
-## Verify
+- The called number must belong to an enabled DialDo profile.
+- The caller must match an exact E.164 allowlist entry.
+- Spoken PINs are stored as scrypt hashes, not plain text.
+- Twilio HTTP requests and streams are signature-checked.
+- Each Mac receives a random device credential stored in macOS Keychain.
+- Managed Macs connect outward; the gateway does not expose a general remote shell.
+- File tools are restricted to the configured workspace.
+- Processes use argument arrays instead of interpolated shell commands.
+- Side effects receive one bounded task-wide confirmation.
+- Visual automation stops at passwords, CAPTCHA, payments, security settings, destructive ambiguity, or its action limit.
+- Google permissions are requested separately and refresh tokens are delivered to the Mac’s Keychain.
+- Stripe Checkout handles card information outside DialDo.
+- Application logs do not contain raw call audio.
+- Every tool action and completion decision is recorded in the local audit history.
+
+Third-party plugins run as trusted local code. Review them before installation.
+
+## Known limitations and important caveats
+
+- **Mac availability:** DialDo cannot control a Mac that is powered off, sleeping, offline, logged out, or locked by FileVault.
+- **macOS permissions:** Apple requires the person at the Mac to approve Accessibility, Automation, Screen Recording, and protected folders. A legitimate installer cannot bypass those prompts.
+- **UI automation:** Websites and applications change. Visual workflows can fail on pop-ups, profile selectors, CAPTCHA, expired sessions, or redesigned interfaces.
+- **Transcription:** Telephone audio, accents, background noise, and unusual filenames can cause mistakes. Sensitive targets should be repeated or verified.
+- **Irreversible actions:** Deletion, sending messages, purchases, security settings, and power operations need conservative handling and may be refused.
+- **Call laws:** Recording and transcription laws differ by location. DialDo does not intentionally retain raw call audio, but operators must provide any legally required disclosure or consent.
+- **iMessage:** Apple does not provide a normal public server API for arbitrary iMessage automation. Support is limited and less reliable than SMS, Gmail, or approved integrations.
+- **Google verification:** Public Gmail access may require Google OAuth verification, a verified domain, and accurate privacy disclosures.
+- **Phone regulations:** Number availability, identity checks, emergency-address rules, taxes, and messaging registration vary by country.
+- **Operating cost:** Dedicated numbers, call minutes, speech, AI, SMS, hosting, card processing, and support are ongoing costs.
+- **Mac distribution:** The current beta is not Developer ID signed/notarized. Complete Apple signing and notarization before a frictionless public launch.
+- **Scaling:** The beta gateway is one stateful instance. Production scale requires a shared database, shared device presence, abuse controls, account deletion/export, monitoring, backups, and incident procedures.
+
+## Testing and release checklist
+
+Before publishing a build:
 
 ```bash
+npm ci
 npm run check
+npm audit
+npm run doctor
+npm run dist:mac
 ```
 
-Twilio setup follows the current official [ConversationRelay WebSocket message contract](https://www.twilio.com/docs/voice/conversationrelay/websocket-messages) and [`<ConversationRelay>` reference](https://www.twilio.com/docs/voice/twiml/connect/conversationrelay).
+Then verify:
 
-Read [Mac app setup](docs/DIALDO_MAC.md), [costs](docs/COSTS.md), [security and caveats](docs/SECURITY.md), [operations](docs/OPERATIONS.md), and the [architecture](docs/ARCHITECTURE.md) before exposing the service.
+1. The DMG opens and contains `DialDo.app` directly.
+2. A clean Mac can complete Google sign-in, access-code verification, number claim, PIN setup, and permissions.
+3. Railway `/health` reports the expected production revision and configured providers.
+4. A signed Twilio webhook routes the assigned number to the correct device.
+5. Stripe Checkout, webhook processing, subscription state, and Customer Portal work.
+6. A real phone call can authenticate, execute a harmless task, notify the user, and hang up.
+7. The website download button points to the verified release asset.
+8. The release checksum matches the published DMG.
+
+## Further documentation
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Managed multi-Mac service](docs/MANAGED_SERVICE.md)
+- [Mac installation and distribution](docs/DIALDO_MAC.md)
+- [Security and caveats](docs/SECURITY.md)
+- [Operations](docs/OPERATIONS.md)
+- [Cost model](docs/COSTS.md)
+- [Telephony options](docs/telephony-options.md)
+
+The separate marketing website is maintained in the [`dialdo-site`](https://github.com/mananshah2254/dialdo-site) repository. Public installers are published through [`dialdo-downloads`](https://github.com/mananshah2254/dialdo-downloads).
