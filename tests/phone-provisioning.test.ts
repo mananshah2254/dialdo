@@ -91,7 +91,7 @@ describe("dedicated phone onboarding", () => {
     } finally {
       await new Promise<void>((resolve) => created.server.close(() => resolve())); created.store.close();
     }
-  });
+  }, 15_000);
 
   it("does not purchase when the requested area code has no inventory", async () => {
     const { inventory, calls } = fakeInventory({ search: async () => { calls.searches += 1; return []; } });

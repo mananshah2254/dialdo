@@ -596,7 +596,11 @@ function renderOnboardingPermissionState() {
 function setOnboardingStep(step) {
   onboardingStep = Math.min(Math.max(step, 0), 3);
   document.querySelectorAll(".onboarding-panel").forEach((panel) => panel.classList.toggle("active", Number(panel.dataset.panel) === onboardingStep));
-  document.querySelectorAll("[data-onboarding-step]").forEach((button) => button.classList.toggle("active", Number(button.dataset.onboardingStep) === onboardingStep));
+  document.querySelectorAll("[data-onboarding-step]").forEach((item) => {
+    const active = Number(item.dataset.onboardingStep) === onboardingStep;
+    item.classList.toggle("active", active);
+    if (active) item.setAttribute("aria-current", "step"); else item.removeAttribute("aria-current");
+  });
   $("#onboardingNext").textContent = onboardingStep === 0 ? "Continue with Google" : onboardingStep === 1 ? "Verify access code" : onboardingStep === 2 ? "Claim my number" : needsSetupRestart ? "Finish & restart" : "Done";
   $("#onboardingError").textContent = "";
   if (onboardingStep === 1) {
