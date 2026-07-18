@@ -26,7 +26,7 @@ The same dashboard is also a standalone local web app. Its microphone button pro
 - Gmail, SMS, or generic email-webhook completion notifications
 - Desktop dashboard plus an in-app simulator for testing without a phone account
 - A redesigned animated local control center with per-user numbers, live permissions, costs, tools, health, and audit history
-- Managed multi-Mac routing through one shared hostname, automatic device enrollment and number claiming, and restricted shared OpenAI/SMS proxy endpoints
+- Managed multi-Mac routing through one shared hostname, Google account pairing followed by a rate-limited invitation code, automatic number claiming, and restricted shared OpenAI/SMS proxy endpoints
 
 ## Run locally
 

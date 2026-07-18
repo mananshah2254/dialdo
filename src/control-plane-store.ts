@@ -17,6 +17,7 @@ export type ManagedAccount = {
   email: string;
   name: string;
   picture?: string;
+  accessApproved: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -79,6 +80,7 @@ export class ControlPlaneStore {
         picture TEXT,
         terms_version TEXT,
         terms_accepted_at TEXT,
+        access_approved_at TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
@@ -157,6 +159,11 @@ export class ControlPlaneStore {
     const accountColumns = new Set((this.db.prepare("PRAGMA table_info(accounts)").all() as Array<{ name: string }>).map((column) => column.name));
     if (!accountColumns.has("terms_version")) this.db.exec("ALTER TABLE accounts ADD COLUMN terms_version TEXT");
     if (!accountColumns.has("terms_accepted_at")) this.db.exec("ALTER TABLE accounts ADD COLUMN terms_accepted_at TEXT");
+    if (!accountColumns.has("access_approved_at")) {
+      this.db.exec("ALTER TABLE accounts ADD COLUMN access_approved_at TEXT");
+      // Accounts that were already active before the invitation gate existed stay active.
+      this.db.exec("UPDATE accounts SET access_approved_at = COALESCE(terms_accepted_at, created_at) WHERE access_approved_at IS NULL");
+    }
     const authColumns = new Set((this.db.prepare("PRAGMA table_info(auth_attempts)").all() as Array<{ name: string }>).map((column) => column.name));
     if (!authColumns.has("terms_version")) this.db.exec("ALTER TABLE auth_attempts ADD COLUMN terms_version TEXT NOT NULL DEFAULT '2026-07-16'");
     this.db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_billing_account ON billing_accounts(account_id) WHERE account_id IS NOT NULL");
@@ -211,6 +218,26 @@ export class ControlPlaneStore {
   getAccount(accountId: string): ManagedAccount | undefined {
     const row = this.database().prepare("SELECT * FROM accounts WHERE id = ?").get(accountId) as Record<string, unknown> | undefined;
     return row?.id ? this.accountFromRow(row) : undefined;
+  }
+
+  hasApprovedAccess(deviceId: string) {
+    const row = this.database().prepare(`
+      SELECT d.account_id, a.access_approved_at
+      FROM devices d LEFT JOIN accounts a ON a.id = d.account_id
+      WHERE d.id = ?
+    `).get(deviceId) as { account_id?: string; access_approved_at?: string } | undefined;
+    if (!row) return false;
+    // Legacy code-enrolled devices have no Google account and retain their old behavior.
+    return !row.account_id || Boolean(row.access_approved_at);
+  }
+
+  approveAccountAccess(deviceId: string) {
+    const device = this.getDevice(deviceId);
+    if (!device?.accountId) throw Object.assign(new Error("Sign in with Google before entering an access code."), { statusCode: 409 });
+    const approvedAt = new Date().toISOString();
+    this.database().prepare("UPDATE accounts SET access_approved_at = COALESCE(access_approved_at, ?), updated_at = ? WHERE id = ?")
+      .run(approvedAt, approvedAt, device.accountId);
+    return this.getAccount(device.accountId)!;
   }
 
   getActiveDeviceForAccount(accountId: string) {
@@ -448,6 +475,7 @@ export class ControlPlaneStore {
     return {
       id: String(row.id), email: String(row.email), name: String(row.name),
       ...(row.picture ? { picture: String(row.picture) } : {}),
+      accessApproved: Boolean(row.access_approved_at),
       createdAt: String(row.created_at), updatedAt: String(row.updated_at)
     };
   }

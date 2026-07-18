@@ -279,6 +279,12 @@ export async function createApp(appConfig: AppConfig = config, desktopRuntime?: 
       return res.json(await desktopManagedRequest("/v1/auth/google/status", { method: "POST", authenticated: false, body: input }));
     } catch (error) { next(error); }
   });
+  app.post("/api/account/access", async (req, res, next) => {
+    try {
+      const input = z.object({ code: z.string().trim().min(4).max(128) }).parse(req.body);
+      return res.json(await desktopManagedRequest("/v1/access/verify", { method: "POST", body: input }));
+    } catch (error) { next(error); }
+  });
   app.post("/api/billing/checkout", async (req, res, next) => {
     try {
       const body = { ...(req.body?.email ? { email: String(req.body.email) } : {}) };

@@ -121,10 +121,11 @@ function render() {
   $("#desktopSetupCard").hidden = !state.desktop?.isDesktopApp;
   renderSetupSummary(users);
   renderBilling();
-  if ($("#onboardingDialog")?.open && onboardingStep === 2) renderOnboardingPermissionState();
+  if ($("#onboardingDialog")?.open && onboardingStep === 3) renderOnboardingPermissionState();
   const needsPermissionReview = state.desktop?.onboardingComplete && users.length > 0 && state.permissions?.accessibility === false;
   const needsAccount = state.desktop?.isDesktopApp && state.managed && !state.account?.signedIn;
-  if (state.desktop?.isDesktopApp && (needsAccount || !state.desktop?.onboardingComplete || !users.length || needsPermissionReview) && !onboardingPrompted) {
+  const needsAccess = state.desktop?.isDesktopApp && state.managed && state.account?.signedIn && !state.account?.account?.accessApproved;
+  if (state.desktop?.isDesktopApp && (needsAccount || needsAccess || !state.desktop?.onboardingComplete || !users.length || needsPermissionReview) && !onboardingPrompted) {
     onboardingPrompted = true; setTimeout(() => openOnboarding(), 250);
   }
 }
@@ -189,6 +190,10 @@ function renderSetupSummary(users) {
     $("#setupHeroTitle").textContent = "Sign in to your DialDo account";
     $("#setupHeroText").textContent = "Your Google account keeps your personal number and subscription connected across reinstalls.";
     $("#openOnboarding").textContent = "Continue with Google";
+  } else if (state.managed && !state.account?.account?.accessApproved) {
+    $("#setupHeroTitle").textContent = "Enter your DialDo access code";
+    $("#setupHeroText").textContent = "Your Google identity is verified. Enter the invitation code to activate this account.";
+    $("#openOnboarding").textContent = "Enter access code";
   } else if (state.desktop?.onboardingComplete && user?.phoneNumber) {
     $("#setupHeroTitle").textContent = "This Mac is connected";
     $("#setupHeroText").textContent = "Your number, caller protection, and secure connection are configured.";
@@ -589,16 +594,20 @@ function renderOnboardingPermissionState() {
 }
 
 function setOnboardingStep(step) {
-  onboardingStep = Math.min(Math.max(step, 0), 2);
+  onboardingStep = Math.min(Math.max(step, 0), 3);
   document.querySelectorAll(".onboarding-panel").forEach((panel) => panel.classList.toggle("active", Number(panel.dataset.panel) === onboardingStep));
   document.querySelectorAll("[data-onboarding-step]").forEach((button) => button.classList.toggle("active", Number(button.dataset.onboardingStep) === onboardingStep));
-  $("#onboardingNext").textContent = onboardingStep === 0 ? "Continue with Google" : onboardingStep === 1 ? "Claim my number" : needsSetupRestart ? "Finish & restart" : "Done";
+  $("#onboardingNext").textContent = onboardingStep === 0 ? "Continue with Google" : onboardingStep === 1 ? "Verify access code" : onboardingStep === 2 ? "Claim my number" : needsSetupRestart ? "Finish & restart" : "Done";
   $("#onboardingError").textContent = "";
   if (onboardingStep === 1) {
+    $("#accessAccountName").textContent = state.account?.account?.name || "Google account";
+    $("#accessAccountEmail").textContent = state.account?.account?.email || "";
+  }
+  if (onboardingStep === 2) {
     $("#setupAccountName").textContent = state.account?.account?.name || "Google account";
     $("#setupAccountEmail").textContent = state.account?.account?.email || "";
   }
-  if (onboardingStep === 2) {
+  if (onboardingStep === 3) {
     $("#setupPersonalNumber").textContent = setupProvisionedNumber || state.users?.[0]?.phoneNumber || "Number pending";
     renderOnboardingPermissionState();
   }
@@ -607,7 +616,7 @@ function setOnboardingStep(step) {
 function openOnboarding() {
   if (!state.desktop?.isDesktopApp) return;
   setupProvisionedNumber = state.users?.[0]?.phoneNumber || setupProvisionedNumber;
-  setOnboardingStep(!state.account?.signedIn ? 0 : state.users?.length ? 2 : 1);
+  setOnboardingStep(!state.account?.signedIn ? 0 : !state.account?.account?.accessApproved ? 1 : state.users?.length ? 3 : 2);
   if (!$("#onboardingDialog").open) $("#onboardingDialog").showModal();
 }
 
@@ -626,7 +635,7 @@ async function signInWithGoogle() {
       });
       if (result.status === "complete") {
         state.account = { signedIn: true, account: result.account };
-        await refresh(); setOnboardingStep(state.users?.length ? 2 : 1);
+        await refresh(); setOnboardingStep(!state.account?.account?.accessApproved ? 1 : state.users?.length ? 3 : 2);
         notify(`Signed in as ${result.account?.email || "your Google account"}`);
         return;
       }
@@ -638,10 +647,29 @@ async function signInWithGoogle() {
   }
 }
 
+async function verifyAccessCode() {
+  if (!state.account?.signedIn) throw new Error("Sign in with Google first.");
+  const code = $("#setupAccessCode").value.trim();
+  if (code.length < 4) throw new Error("Enter the access code provided by the DialDo owner.");
+  const button = $("#onboardingNext"); button.disabled = true; button.textContent = "Checking…";
+  $("#onboardingProgress").hidden = false; $("#onboardingProgress span").textContent = "Securely checking your access code…";
+  try {
+    const result = await api("/api/account/access", { method: "POST", body: JSON.stringify({ code }) });
+    state.account = { signedIn: true, account: result.account };
+    $("#setupAccessCode").value = "";
+    await refresh();
+    setOnboardingStep(state.users?.length ? 3 : 2);
+    notify("DialDo access approved");
+  } finally {
+    $("#onboardingProgress").hidden = true; button.disabled = false;
+  }
+}
+
 async function activateManagedMac() {
   const caller = normalizeCallerNumber($("#setupAllowedCaller").value);
   const pin = $("#setupVoicePin").value;
   if (!state.account?.signedIn) throw new Error("Sign in with Google first.");
+  if (!state.account?.account?.accessApproved) throw new Error("Enter your DialDo access code first.");
   if (!caller) throw new Error("Enter a valid phone number. US numbers can be entered with or without +1.");
   if (!/^\d{4,12}$/.test(pin)) throw new Error("Choose a 4–12 digit numeric PIN.");
   if (!$("#setupActivationConsent").checked) throw new Error("Approve the number assignment and safety notice to continue.");
@@ -672,7 +700,7 @@ async function activateManagedMac() {
     }) });
     setupProvisionedNumber = result.phoneNumber;
     $("#setupVoicePin").value = "";
-    await refresh(); setOnboardingStep(2);
+    await refresh(); setOnboardingStep(3);
   } finally {
     timers.forEach(clearTimeout); $("#onboardingProgress").hidden = true; button.disabled = false;
   }
@@ -690,7 +718,8 @@ $("#closeOnboarding").addEventListener("click", () => $("#onboardingDialog").clo
 $("#onboardingNext").addEventListener("click", async () => {
   try {
     if (onboardingStep === 0) await signInWithGoogle();
-    else if (onboardingStep === 1) await activateManagedMac();
+    else if (onboardingStep === 1) await verifyAccessCode();
+    else if (onboardingStep === 2) await activateManagedMac();
     else await finishManagedSetup();
   }
   catch (error) {
@@ -702,7 +731,7 @@ $("#onboardingNext").addEventListener("click", async () => {
       } catch (checkoutError) { $("#onboardingError").textContent = checkoutError.message; }
     } else $("#onboardingError").textContent = error.message;
     $("#onboardingNext").disabled = false;
-    $("#onboardingNext").textContent = onboardingStep === 0 ? "Continue with Google" : onboardingStep === 1 ? "Claim my number" : "Finish & restart";
+    $("#onboardingNext").textContent = onboardingStep === 0 ? "Continue with Google" : onboardingStep === 1 ? "Verify access code" : onboardingStep === 2 ? "Claim my number" : "Finish & restart";
   }
 });
 $("#copySetupNumber").addEventListener("click", async () => { const number = $("#setupPersonalNumber").textContent; if (number && number !== "Number pending") { await navigator.clipboard.writeText(number); notify("Personal number copied"); } });

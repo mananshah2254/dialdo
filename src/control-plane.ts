@@ -23,6 +23,7 @@ const environmentSchema = z.object({
   CONTROL_PLANE_PUBLIC_URL: z.string().url(),
   CONTROL_PLANE_DATA_DIR: z.string().default("./control-plane-data"),
   CONTROL_PLANE_ENROLLMENT_CODE: z.string().min(12),
+  CONTROL_PLANE_ACCESS_CODE: z.string().min(4).max(128).optional(),
   CONTROL_PLANE_AI_RPM: z.coerce.number().int().min(1).max(600).default(60),
   CONTROL_PLANE_MAX_CALL_SECONDS: z.coerce.number().int().min(60).max(7200).default(900),
   BILLING_ENABLED: z.enum(["true", "false"]).default("true"),
@@ -104,6 +105,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
   const requestTimes = new Map<string, number[]>();
   const messageTimes = new Map<string, number[]>();
   const enrollmentFailures = new Map<string, number[]>();
+  const accessFailures = new Map<string, number[]>();
   const authStarts = new Map<string, number[]>();
   const workspaceAttempts = new Map<string, WorkspaceAuthAttempt>();
   const workspaceStates = new Map<string, string>();
@@ -121,6 +123,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     return result;
   };
   const artifactFolder = path.join(path.resolve(options.CONTROL_PLANE_DATA_DIR), "artifacts");
+  const accountAccessCode = options.CONTROL_PLANE_ACCESS_CODE ?? options.CONTROL_PLANE_ENROLLMENT_CODE;
 
   const entitlementFor = (deviceId: string) => billingEntitlement(store.getBillingAccount(deviceId), billing);
   const billingPayload = (deviceId: string) => billingStatus(store.getBillingAccount(deviceId), store.getMonthlyUsage(deviceId), billing);
@@ -136,6 +139,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     billingConfigured: Boolean(billing.stripeSecretKey && billing.stripePriceId && billing.stripeWebhookSecret),
     googleAuthConfigured: Boolean(googleAuth.clientId && googleAuth.clientSecret),
     googleWorkspaceConfigured: Boolean(googleAuth.clientId && googleAuth.clientSecret),
+    accessCodeConfigured: Boolean(accountAccessCode),
     ...(process.env.RAILWAY_GIT_COMMIT_SHA ? { revision: process.env.RAILWAY_GIT_COMMIT_SHA.slice(0, 7) } : {})
   }));
 
@@ -213,6 +217,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
 
   app.post("/v1/artifacts", express.raw({ type: ["image/png", "image/jpeg"], limit: "10mb" }), async (req, res) => {
     const deviceId = store.authenticate(bearer(req.header("authorization"))); if (!deviceId) return res.status(401).json({ error: "Invalid device credential." });
+    if (!store.hasApprovedAccess(deviceId)) return res.status(403).json({ error: "Enter your DialDo access code in the Mac app to continue." });
     if (!requireEntitlement(deviceId, res)) return;
     if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: "An image is required." });
     await mkdir(artifactFolder, { recursive: true, mode: 0o700 });
@@ -229,6 +234,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
   app.post(["/v1/openai/responses", "/v1/openai/audio/transcriptions", "/v1/openai/audio/speech"], express.raw({ type: () => true, limit: "50mb" }), async (req, res) => {
     const deviceId = store.authenticate(bearer(req.header("authorization")));
     if (!deviceId) return res.status(401).json({ error: "Invalid device credential." });
+    if (!store.hasApprovedAccess(deviceId)) return res.status(403).json({ error: "Enter your DialDo access code in the Mac app to continue." });
     if (!requireEntitlement(deviceId, res)) return;
     const usage = store.getMonthlyUsage(deviceId);
     if (usage.aiRequests >= billing.maxAiRequests) return res.status(429).json({ error: "Monthly AI request allowance reached.", billing: billingPayload(deviceId) });
@@ -327,7 +333,9 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
       for (const [deviceId, socket] of devices) {
         if (deviceId !== activeDevice && store.getDevice(deviceId)?.accountId === account.id) socket.close(4001, "This DialDo account moved to another Mac");
       }
-      return page("You’re signed in", "Return to DialDo. Your account, number, and subscription will now follow this Google account.", true);
+      return page("You’re signed in", account.accessApproved
+        ? "Return to DialDo. Your account, number, and subscription are connected."
+        : "Return to DialDo and enter your access code to finish activating the account.", true);
     } catch (error) {
       logger.error({ err: error }, "Google account sign-in failed");
       store.failAuthAttempt(state, "Google sign-in could not be completed. Try again.");
@@ -362,7 +370,34 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     (req as express.Request & { deviceId?: string }).deviceId = id; next();
   };
 
-  app.post("/v1/google/start", requireDevice, (req, res, next) => {
+  const requireAccess: express.RequestHandler = (req, res, next) => {
+    const deviceId = (req as express.Request & { deviceId?: string }).deviceId;
+    if (!deviceId || !store.hasApprovedAccess(deviceId)) return res.status(403).json({
+      error: "Enter your DialDo access code in the Mac app to continue.", accessRequired: true
+    });
+    next();
+  };
+
+  app.post("/v1/access/verify", requireDevice, (req, res) => {
+    const deviceId = (req as express.Request & { deviceId: string }).deviceId;
+    const account = store.getAccountForDevice(deviceId);
+    if (!account) return res.status(409).json({ error: "Sign in with Google before entering an access code." });
+    if (account.accessApproved) return res.json({ approved: true, account });
+    const source = `${deviceId}:${req.header("cf-connecting-ip") || req.socket.remoteAddress || "unknown"}`;
+    const now = Date.now(); const recent = (accessFailures.get(source) ?? []).filter((time) => now - time < 60_000);
+    if (recent.length >= 5) return res.status(429).json({ error: "Too many incorrect access-code attempts. Wait one minute and try again." });
+    const input = z.object({ code: z.string().trim().min(4).max(128) }).parse(req.body);
+    if (!safeEqual(input.code, accountAccessCode)) {
+      recent.push(now); accessFailures.set(source, recent);
+      return res.status(403).json({ error: "That access code is not valid." });
+    }
+    accessFailures.delete(source);
+    const approved = store.approveAccountAccess(deviceId);
+    logger.info({ deviceId, accountId: approved.id }, "DialDo account access approved");
+    return res.json({ approved: true, account: approved });
+  });
+
+  app.post("/v1/google/start", requireDevice, requireAccess, (req, res, next) => {
     const deviceId = (req as express.Request & { deviceId: string }).deviceId;
     try {
       if (!googleAuth.clientId || !googleAuth.clientSecret) return res.status(503).json({ error: "Google email and calendar access is temporarily unavailable." });
@@ -385,7 +420,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     } catch (error) { next(error); }
   });
 
-  app.post("/v1/google/status", requireDevice, (req, res) => {
+  app.post("/v1/google/status", requireDevice, requireAccess, (req, res) => {
     const deviceId = (req as express.Request & { deviceId: string }).deviceId;
     const input = z.object({ attemptId: z.string().uuid(), secret: z.string().min(32).max(256) }).parse(req.body);
     cleanupWorkspaceAttempts();
@@ -395,7 +430,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     return res.json({ status: attempt.status, ...(attempt.error ? { error: attempt.error } : {}) });
   });
 
-  app.post("/v1/google/ack", requireDevice, (req, res) => {
+  app.post("/v1/google/ack", requireDevice, requireAccess, (req, res) => {
     const deviceId = (req as express.Request & { deviceId: string }).deviceId;
     const input = z.object({ attemptId: z.string().uuid(), secret: z.string().min(32).max(256) }).parse(req.body);
     const attempt = workspaceAttempts.get(input.attemptId);
@@ -404,7 +439,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     return res.json({ ok: true });
   });
 
-  app.post("/v1/google/token", requireDevice, async (req, res, next) => {
+  app.post("/v1/google/token", requireDevice, requireAccess, async (req, res, next) => {
     const deviceId = (req as express.Request & { deviceId: string }).deviceId;
     try {
       if (!requireEntitlement(deviceId, res)) return;
@@ -421,6 +456,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     res.json({
       device: store.getDevice(deviceId), account: store.getAccountForDevice(deviceId),
       number: store.getNumberForDevice(deviceId)?.phoneNumber,
+      accessApproved: store.hasApprovedAccess(deviceId),
       online: devices.get(deviceId)?.readyState === WebSocket.OPEN, billing: billingPayload(deviceId)
     });
   });
@@ -437,7 +473,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     return res.json(billingPayload(deviceId));
   });
 
-  app.post("/v1/billing/checkout", requireDevice, async (req, res, next) => {
+  app.post("/v1/billing/checkout", requireDevice, requireAccess, async (req, res, next) => {
     const deviceId = (req as express.Request & { deviceId: string }).deviceId;
     try {
       const input = z.object({ email: z.string().email().optional() }).parse(req.body ?? {});
@@ -450,13 +486,13 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     } catch (error) { next(error); }
   });
 
-  app.post("/v1/billing/portal", requireDevice, async (req, res, next) => {
+  app.post("/v1/billing/portal", requireDevice, requireAccess, async (req, res, next) => {
     const deviceId = (req as express.Request & { deviceId: string }).deviceId;
     try { return res.json(await createPortalSession(billing, store.getBillingAccount(deviceId))); }
     catch (error) { next(error); }
   });
 
-  app.post("/v1/twilio/messages", requireDevice, async (req, res, next) => {
+  app.post("/v1/twilio/messages", requireDevice, requireAccess, async (req, res, next) => {
     const deviceId = (req as express.Request & { deviceId: string }).deviceId;
     try {
       if (!requireEntitlement(deviceId, res)) return;
@@ -473,7 +509,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     } catch (error) { next(error); }
   });
 
-  app.post("/v1/claim-number", requireDevice, async (req, res, next) => {
+  app.post("/v1/claim-number", requireDevice, requireAccess, async (req, res, next) => {
     const deviceId = (req as express.Request & { deviceId: string }).deviceId;
     try {
       if (!requireEntitlement(deviceId, res)) return;
@@ -517,6 +553,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     if (!valid) return res.status(403).send("Invalid signature");
     const caller = String(req.body.From ?? "unknown"); const phone = String(req.body.To ?? ""); const route = store.getNumberByPhone(phone);
     if (!route) return res.type("text/xml").send("<Response><Say>This number is not assigned.</Say><Hangup/></Response>");
+    if (!store.hasApprovedAccess(route.deviceId)) return res.type("text/xml").send("<Response><Say>This DialDo account is not activated. Open the Mac app and enter the access code.</Say><Hangup/></Response>");
     if (!entitlementFor(route.deviceId).allowed) return res.type("text/xml").send("<Response><Say>Your DialDo subscription needs attention. Open the app to reactivate service.</Say><Hangup/></Response>");
     const usage = store.getMonthlyUsage(route.deviceId);
     if (usage.callSeconds >= billing.maxCallMinutes * 60) return res.type("text/xml").send("<Response><Say>Your monthly calling allowance has been reached. Open the app for details.</Say><Hangup/></Response>");
@@ -539,12 +576,12 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     const url = new URL(request.url ?? "/", publicUrl); const credential = bearer(request.headers.authorization);
     if (url.pathname === "/v1/device-relay") {
       const deviceId = store.authenticate(credential);
-      if (!deviceId) return socket.destroy();
+      if (!deviceId || !store.hasApprovedAccess(deviceId)) return socket.destroy();
       return deviceWss.handleUpgrade(request, socket, head, (ws) => deviceWss.emit("connection", ws, request, deviceId));
     }
     const match = url.pathname.match(/^\/media-stream\/([a-f0-9]{64})$/);
     if (!match) return socket.destroy();
-    const route = store.getNumberByRoute(match[1]!); if (!route || !entitlementFor(route.deviceId).allowed || devices.get(route.deviceId)?.readyState !== WebSocket.OPEN) return socket.destroy();
+    const route = store.getNumberByRoute(match[1]!); if (!route || !store.hasApprovedAccess(route.deviceId) || !entitlementFor(route.deviceId).allowed || devices.get(route.deviceId)?.readyState !== WebSocket.OPEN) return socket.destroy();
     if (store.getMonthlyUsage(route.deviceId).callSeconds >= billing.maxCallMinutes * 60) return socket.destroy();
     if ([...calls.values()].some((call) => call.deviceId === route.deviceId)) return socket.destroy();
     const signature = String(request.headers["x-twilio-signature"] ?? "");

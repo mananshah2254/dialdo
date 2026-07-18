@@ -28,7 +28,7 @@ Do not run the same Cloudflare hostname as independent tunnels to several Macs. 
 ## Deploy the gateway
 
 1. Immediately revoke and replace any Twilio or OpenAI credential that has appeared in chat, source code, logs, or screenshots.
-2. Copy `.env.control-plane.example` to `.env.control-plane` on the server. Keep a long random `CONTROL_PLANE_ENROLLMENT_CODE` only for legacy migrations, store the Primary Twilio Auth Token in `TWILIO_WEBHOOK_AUTH_TOKEN`, and keep every value in the deployment secret manager.
+2. Copy `.env.control-plane.example` to `.env.control-plane` on the server. Set a private `CONTROL_PLANE_ACCESS_CODE` for new Google accounts and keep `CONTROL_PLANE_ENROLLMENT_CODE` only for legacy migrations. If the access-code variable is omitted, DialDo safely falls back to the enrollment code. Store the Primary Twilio Auth Token in `TWILIO_WEBHOOK_AUTH_TOKEN`, and keep every value in the deployment secret manager.
 3. Deploy `Dockerfile.control-plane` on one always-online Linux container with a persistent volume mounted at `/data`. The compose file binds the service to loopback for use behind a reverse proxy. TLS must terminate at the exact `CONTROL_PLANE_PUBLIC_URL`.
 4. Point `voice.gitpixelpush.com` at this central service and verify `GET /health`. Remove or disable the old hostname route to port 8787 on the original Mac.
 5. Keep one gateway instance while it uses SQLite and in-memory WebSocket presence. Back up `/data/control-plane.sqlite` with SQLite-aware tooling. Multiple replicas require shared routing/presence infrastructure and are intentionally not enabled by this build.
@@ -49,6 +49,7 @@ Do not run the same Cloudflare hostname as independent tunnels to several Macs. 
 The central API exposes only these product-specific operations:
 
 - `POST /v1/auth/google/start`, `GET /v1/auth/google/callback`, and `POST /v1/auth/google/status`: perform a short-lived, state-checked, PKCE-protected Google account pairing without exposing the client secret to the Mac.
+- `POST /v1/access/verify`: rate-limit and verify the private invitation code after Google sign-in. Approval is stored on the immutable DialDo account; the raw code is never stored on the Mac.
 - `POST /v1/google/start`, `/status`, `/ack`, and `/token`: connect the optional Gmail/Calendar/Drive tools using PKCE, deliver the refresh token once to macOS Keychain, and mint bounded short-lived access tokens without putting the OAuth client secret in the app.
 - `GET /v1/account`: return the authenticated device's account, number, and account-level billing state.
 - `POST /v1/enroll`: legacy fallback for installations created before Google account onboarding.
@@ -63,15 +64,16 @@ The central API exposes only these product-specific operations:
 ## Friend installation flow
 
 1. The friend installs and opens the signed/notarized DMG.
-2. They continue with Google, then enter the exact phone number allowed to call and a spoken PIN. They never see the gateway address or the Twilio and OpenAI keys.
-3. The central service verifies Google's signed ID token, binds a random encrypted Mac credential to the stable Google subject, and restores the account's number, subscription, and usage if it already exists.
-4. For a new account, one click derives the caller's North American area code, uses the local home folder, selects the low-cost model, enables SMS completion notifications and launch at login, and claims one dedicated number. It reuses any safe unassigned owned number before purchasing.
-5. The final screen guides the user through Accessibility, Application Control (Automation), Screen Recording, and optional Full Disk Access in the correct order. Apple requires the person at the Mac to approve these; no legitimate installer can bypass that interaction. App Management is separate and macOS requests it only when an approved task actually modifies an installed app bundle.
-6. DialDo restarts, opens its outbound relay, and becomes reachable at the assigned number while the Mac is awake, online, and logged in.
+2. They continue with Google and then enter the private DialDo invitation code. Five incorrect attempts are allowed per minute; number claims, AI, calls, tools, SMS, and the device relay remain blocked until approval.
+3. They enter the exact phone number allowed to call and a spoken PIN. They never see the gateway address or the Twilio and OpenAI keys.
+4. The central service verifies Google's signed ID token, binds a random encrypted Mac credential to the stable Google subject, and restores the account's number, subscription, usage, and prior access approval if it already exists.
+5. For a new approved account, one click derives the caller's North American area code, uses the local home folder, selects the low-cost model, enables SMS completion notifications and launch at login, and claims one dedicated number. It reuses any safe unassigned owned number before purchasing.
+6. The final screen guides the user through Accessibility, Application Control (Automation), Screen Recording, and optional Full Disk Access in the correct order. Apple requires the person at the Mac to approve these; no legitimate installer can bypass that interaction. App Management is separate and macOS requests it only when an approved task actually modifies an installed app bundle.
+7. DialDo restarts, opens its outbound relay, and becomes reachable at the assigned number while the Mac is awake, online, and logged in.
 
 ## Production boundaries
 
-- Google sign-in removes the shared invitation code from normal onboarding. Keep the legacy code private until all older installations are migrated, then disable that endpoint. Add explicit terms acceptance, account deletion, privacy-policy links, abuse detection, and an operator console before unrestricted public launch.
+- New Google accounts require the private invitation code before they can claim a number or use the service. Existing activated accounts are preserved during migration, and changing the shared code does not revoke accounts already approved. Add an operator approval/revocation console, account deletion, abuse detection, and invitation rotation before unrestricted public launch.
 - Gmail send access is a sensitive Google OAuth scope. Keep the OAuth app in testing with explicit test users during development; public access may require Google verification, a verified domain, and an accurate privacy policy.
 - The gateway is a single stateful instance. A restart disconnects active calls; the Mac reconnects automatically with exponential backoff.
 - Phone numbers can require addresses, regulatory bundles, identity verification, or emergency-calling configuration depending on country and number type. Failed purchases are returned clearly.

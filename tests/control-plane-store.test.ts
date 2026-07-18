@@ -109,6 +109,33 @@ describe("managed control-plane store", () => {
     store.close();
   });
 
+  it("grandfathers accounts that were active before the invitation gate", async () => {
+    directory = await mkdtemp(path.join(os.tmpdir(), "dialdo-control-plane-access-migration-"));
+    const database = new DatabaseSync(path.join(directory, "control-plane.sqlite"));
+    database.exec(`
+      CREATE TABLE accounts (
+        id TEXT PRIMARY KEY, google_subject TEXT NOT NULL UNIQUE, email TEXT NOT NULL, name TEXT NOT NULL,
+        picture TEXT, terms_version TEXT, terms_accepted_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+      );
+      CREATE TABLE devices (
+        id TEXT PRIMARY KEY, label TEXT NOT NULL, token_hash BLOB NOT NULL, account_id TEXT,
+        enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, last_seen_at TEXT
+      );
+      INSERT INTO accounts VALUES(
+        'account_old', 'google_old', 'old@example.com', 'Existing Owner', NULL,
+        '2026-07-16', '2026-07-16T12:00:00.000Z', '2026-07-16T12:00:00.000Z', '2026-07-16T12:00:00.000Z'
+      );
+      INSERT INTO devices VALUES(
+        'device_old', 'Existing Mac', X'00', 'account_old', 1, '2026-07-16T12:00:00.000Z', NULL
+      );
+    `);
+    database.close();
+    const store = new ControlPlaneStore(directory); await store.load();
+    expect(store.getAccount("account_old")).toMatchObject({ accessApproved: true });
+    expect(store.hasApprovedAccess("device_old")).toBe(true);
+    store.close();
+  });
+
   it("pairs a verified Google account to a Mac without storing the raw device token", async () => {
     directory = await mkdtemp(path.join(os.tmpdir(), "dialdo-control-plane-account-"));
     const store = new ControlPlaneStore(directory); await store.load();
@@ -116,9 +143,13 @@ describe("managed control-plane store", () => {
     const attempt = store.createAuthAttempt({ deviceId, deviceToken, label: "Account Mac", state, codeVerifier: "verifier" });
     expect(store.getAuthAttemptStatus(attempt.id, attempt.secret)).toEqual({ status: "pending" });
     const account = store.completeAuthAttempt(state, { subject: "google-user-1", email: "owner@example.com", name: "Owner" });
+    expect(account.accessApproved).toBe(false);
+    expect(store.hasApprovedAccess(deviceId)).toBe(false);
     expect(store.getAuthAttemptStatus(attempt.id, attempt.secret)).toMatchObject({ status: "complete", account: { id: account.id, email: "owner@example.com" } });
     expect(store.authenticate(`${deviceId}.${deviceToken}`)).toBe(deviceId);
     expect(store.getAccountForDevice(deviceId)).toMatchObject({ id: account.id, name: "Owner" });
+    expect(store.approveAccountAccess(deviceId)).toMatchObject({ id: account.id, accessApproved: true });
+    expect(store.hasApprovedAccess(deviceId)).toBe(true);
     expect(store.getAuthAttemptStatus(attempt.id, randomBytes(32).toString("base64url"))).toBeUndefined();
     store.close();
   });
@@ -129,6 +160,7 @@ describe("managed control-plane store", () => {
     const oldId = randomUUID(); const oldToken = randomBytes(32).toString("hex"); const firstState = randomBytes(32).toString("base64url");
     store.createAuthAttempt({ deviceId: oldId, deviceToken: oldToken, label: "Old Mac", state: firstState, codeVerifier: "first" });
     const account = store.completeAuthAttempt(firstState, { subject: "google-user-transfer", email: "owner@example.com", name: "Owner" });
+    store.approveAccountAccess(oldId);
     store.assignNumber({ phoneNumber: "+13125550333", twilioSid: "PN-transfer", deviceId: oldId, routeToken: randomBytes(32).toString("hex") });
     store.upsertBillingAccount({ deviceId: oldId, accountId: account.id, customerId: "cus_transfer", subscriptionId: "sub_transfer", status: "active", cancelAtPeriodEnd: false });
     store.incrementMonthlyUsage(oldId, "ai_requests", 7, "2026-08");
@@ -139,6 +171,7 @@ describe("managed control-plane store", () => {
 
     expect(store.authenticate(`${oldId}.${oldToken}`)).toBeUndefined();
     expect(store.authenticate(`${newId}.${newToken}`)).toBe(newId);
+    expect(store.hasApprovedAccess(newId)).toBe(true);
     expect(store.getNumberForDevice(oldId)).toBeUndefined();
     expect(store.getNumberForDevice(newId)?.phoneNumber).toBe("+13125550333");
     expect(store.getBillingAccount(newId)).toMatchObject({ accountId: account.id, customerId: "cus_transfer", subscriptionId: "sub_transfer", status: "active" });
