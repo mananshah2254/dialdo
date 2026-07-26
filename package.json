@@ -1,6 +1,6 @@
 {
   "name": "dialdo",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "private": true,
   "description": "A local-first voice agent that turns phone calls into secure computer actions.",
   "author": "DialDo",
@@ -22,8 +22,9 @@
     "users": "NODE_OPTIONS=--experimental-sqlite tsx src/cli/users.ts",
     "provision:twilio": "NODE_OPTIONS=--experimental-sqlite tsx src/cli/provision-twilio.ts",
     "install:service": "node scripts/install-launch-agent.mjs",
-    "pack:mac": "node scripts/fetch-cloudflared.mjs arm64 && npm run prepare:mac-native -- arm64 && npm run build && electron-builder --mac dir --arm64 && node scripts/ensure-local-signature.mjs release/mac-arm64/DialDo.app",
+    "pack:mac": "node scripts/fetch-cloudflared.mjs arm64 && npm run prepare:mac-native -- arm64 && npm run build && electron-builder --mac dir --arm64 --publish never && node scripts/ensure-local-signature.mjs release/mac-arm64/DialDo.app",
     "dist:mac": "npm run pack:mac && electron-builder --mac dmg --arm64 --prepackaged release/mac-arm64/DialDo.app",
+    "release:mac": "node scripts/release-mac.mjs",
     "pack:mac:x64": "node scripts/fetch-cloudflared.mjs x64 && npm run prepare:mac-native -- x64 && npm run build && electron-builder --mac dir --x64 && node scripts/ensure-local-signature.mjs release/mac/DialDo.app",
     "dist:mac:x64": "npm run pack:mac:x64 && electron-builder --mac dmg --x64 --prepackaged release/mac/DialDo.app",
     "dist:mac:all": "npm run dist:mac && npm run dist:mac:x64",
@@ -35,6 +36,7 @@
   "dependencies": {
     "docx": "^9.5.1",
     "dotenv": "^16.6.1",
+    "electron-updater": "^6.8.9",
     "exceljs": "^4.4.0",
     "express": "^5.1.0",
     "google-auth-library": "^10.9.0",
@@ -94,6 +96,10 @@
         "to": "assets/trayTemplate.png"
       },
       {
+        "from": "build/app-update.yml",
+        "to": "app-update.yml"
+      },
+      {
         "from": "vendor/cloudflared",
         "to": "cloudflared"
       }
@@ -134,6 +140,14 @@
         }
       ]
     },
-    "artifactName": "DialDo-${version}-${arch}.${ext}"
+    "artifactName": "DialDo-${version}.${ext}",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "mananshah2254",
+        "repo": "dialdo-downloads",
+        "releaseType": "release"
+      }
+    ]
   }
 }

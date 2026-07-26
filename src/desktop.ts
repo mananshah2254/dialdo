@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { app, BrowserWindow, Menu, Tray, desktopCapturer, dialog, nativeImage, nativeTheme, safeStorage, shell, systemPreferences } from "electron";
 import { parse as parseEnvironment } from "dotenv";
 import { defaultDesktopSettings, desktopEnvironment, desktopSettingsFromEnvironment, publicDesktopSettings, type DesktopSettings } from "./desktop-config.js";
+import { createElectronUpdateClient, DesktopUpdater } from "./desktop-updater.js";
 import type { DesktopRuntime } from "./server.js";
 
 app.setName("DialDo");
@@ -28,6 +29,7 @@ let tunnelRetry: NodeJS.Timeout | undefined;
 let legacyStoppedByApp = false;
 let managedRelay: { start(): void; stop(): void; connected: boolean } | undefined;
 let automationPermission: boolean | null = null;
+let desktopUpdater: DesktopUpdater | undefined;
 
 const permissionUrls: Record<string, string> = {
   accessibility: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
@@ -321,6 +323,16 @@ function createTray() {
     { label: "Open DialDo", click: showWindow },
     { label: "Open Setup", click: () => { showWindow(); void window?.webContents.executeJavaScript("document.querySelector('[data-view=setup]')?.click()", true); } },
     { type: "separator" },
+    {
+      label: "Check for Updates…",
+      enabled: Boolean(desktopUpdater?.state().supported),
+      click: () => {
+        showWindow();
+        void window?.webContents.executeJavaScript("document.querySelector('[data-view=setup]')?.click()", true);
+        void desktopUpdater?.checkForUpdates(true);
+      }
+    },
+    { type: "separator" },
     { label: "Launch at Login", type: "checkbox", checked: app.getLoginItemSettings().openAtLogin, click: (item) => { app.setLoginItemSettings({ openAtLogin: item.checked, openAsHidden: true, args: ["--hidden"] }); refreshMenu(); } },
     { type: "separator" },
     { label: "Quit DialDo", click: () => { quitting = true; app.quit(); } }
@@ -338,13 +350,23 @@ app.whenReady().then(async () => {
     const home = app.getPath("home");
     const accountName = path.basename(home).replace(/[._-]+/g, " ").trim();
     const defaultOwnerName = accountName ? accountName.replace(/\b\w/g, (letter) => letter.toUpperCase()) : "Mac Owner";
+    desktopUpdater = new DesktopUpdater(
+      app.getVersion(),
+      createElectronUpdateClient(),
+      app.isPackaged && process.platform === "darwin"
+    );
     const runtime: DesktopRuntime = {
       state: () => ({
         ...publicDesktopSettings(settings, app.getLoginItemSettings().openAtLogin),
+        appVersion: app.getVersion(),
         tunnelRunning,
         defaultOwnerName,
         defaultWorkspace: home
       }),
+      updateState: () => desktopUpdater!.state(),
+      checkForUpdates: (manual) => desktopUpdater!.checkForUpdates(manual),
+      downloadUpdate: () => desktopUpdater!.downloadUpdate(),
+      installUpdate: () => desktopUpdater!.installUpdate(),
       permissionState: async () => macPermissionState(),
       requestPermission: requestMacPermission,
       saveSettings,
@@ -359,7 +381,7 @@ app.whenReady().then(async () => {
     };
     const created = await createApp(config, runtime); server = created.server; managedRelay = created.relay;
     await listenWithLegacyTakeover(config.port);
-    managedRelay?.start(); createWindow(config.port); createTray(); void startTunnel();
+    managedRelay?.start(); createWindow(config.port); createTray(); desktopUpdater.start(); void startTunnel();
   } catch (error) {
     await restartLegacyServer();
     dialog.showErrorBox("DialDo could not start", `${(error as Error).message}\n\nIf port 8787 is already in use, stop the previous DialDo background service before opening the Mac app.`);
@@ -369,4 +391,4 @@ app.whenReady().then(async () => {
 
 app.on("activate", showWindow);
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
-app.on("before-quit", () => { quitting = true; if (tunnelRetry) clearTimeout(tunnelRetry); managedRelay?.stop(); tunnel?.kill("SIGTERM"); server?.close(); });
+app.on("before-quit", () => { quitting = true; if (tunnelRetry) clearTimeout(tunnelRetry); desktopUpdater?.stop(); managedRelay?.stop(); tunnel?.kill("SIGTERM"); server?.close(); });

@@ -38,9 +38,14 @@ describe("macOS desktop distribution", () => {
   });
 
   it("provides loopback-only guided settings and folder chooser endpoints", async () => {
-    const dataDir = await mkdtemp(path.join(os.tmpdir(), "dialdo-desktop-")); created.push(dataDir); let saved: Record<string, unknown> | undefined; let launchAtLogin = false; let requestedPermission: string | undefined;
+    const dataDir = await mkdtemp(path.join(os.tmpdir(), "dialdo-desktop-")); created.push(dataDir); let saved: Record<string, unknown> | undefined; let launchAtLogin = false; let requestedPermission: string | undefined; let updateChecks = 0; let updateDownloads = 0; let updateInstalls = 0;
+    const update = { supported: true, phase: "available", currentVersion: "0.2.3", availableVersion: "0.2.4", message: "Update available." };
     const runtime: DesktopRuntime = {
       state: () => ({ isDesktopApp: true, onboardingComplete: false }),
+      updateState: () => update,
+      checkForUpdates: async () => { updateChecks += 1; return update; },
+      downloadUpdate: async () => { updateDownloads += 1; return { ...update, phase: "downloaded" }; },
+      installUpdate: () => { updateInstalls += 1; },
       permissionState: async () => ({ accessibility: false, automation: null, appManagement: null, screenRecording: false }),
       requestPermission: async (pane) => { requestedPermission = pane; return { screenRecording: pane === "screenRecording", openedSettings: false }; },
       saveSettings: async (input) => { saved = input; }, chooseDirectory: async () => "/Users/Test", setLaunchAtLogin: (enabled) => { launchAtLogin = enabled; }, restart: () => undefined
@@ -52,6 +57,11 @@ describe("macOS desktop distribution", () => {
       const folder = await fetch(`http://127.0.0.1:${port}/api/desktop/choose-directory`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((response) => response.json()) as { path: string }; expect(folder.path).toBe("/Users/Test");
       const permissions = await fetch(`http://127.0.0.1:${port}/api/permissions`).then((response) => response.json()) as { accessibility: boolean; screenRecording: boolean }; expect(permissions).toMatchObject({ accessibility: false, screenRecording: false });
       const requested = await fetch(`http://127.0.0.1:${port}/api/permissions/open`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pane: "screenRecording" }) }).then((response) => response.json()) as { screenRecording: boolean }; expect(requested.screenRecording).toBe(true); expect(requestedPermission).toBe("screenRecording");
+      const updateState = await fetch(`http://127.0.0.1:${port}/api/desktop/update`).then((response) => response.json()) as { update: Record<string, unknown> }; expect(updateState.update).toMatchObject({ phase: "available", availableVersion: "0.2.4" });
+      await fetch(`http://127.0.0.1:${port}/api/desktop/update/check`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }); expect(updateChecks).toBe(1);
+      await fetch(`http://127.0.0.1:${port}/api/desktop/update/download`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }); expect(updateDownloads).toBe(1);
+      await fetch(`http://127.0.0.1:${port}/api/desktop/update/install`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      await new Promise((resolve) => setTimeout(resolve, 250)); expect(updateInstalls).toBe(1);
       const response = await fetch(`http://127.0.0.1:${port}/api/desktop/settings`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ onboardingComplete: true, openaiApiKey: "sk-test", openaiModel: "gpt-5.4-nano", twilioAccountSid: "", twilioAuthToken: "", publicBaseUrl: "", cloudflareTunnelToken: "", phoneMode: "browser", speechProvider: "openai", googleClientId: "", googleClientSecret: "", launchAtLogin: true }) });
       expect(response.ok).toBe(true); expect(saved).toMatchObject({ onboardingComplete: true, phoneMode: "browser" }); expect(launchAtLogin).toBe(true);
     } finally { await new Promise<void>((resolve) => createdApp.server.close(() => resolve())); createdApp.store.close(); }

@@ -115,6 +115,15 @@
     <section id="setup" class="view">
       <div class="section-page"><p class="eyebrow">YOUR DIALDO</p><h2>Setup & access</h2><p>Everything needed to receive calls and control this Mac, in one place.</p></div>
       <article id="desktopSetupCard" class="card desktop-setup-card" hidden><div><span class="live"><i></i> DIALDO FOR MAC</span><h3 id="setupHeroTitle">Finish connecting this Mac</h3><p id="setupHeroText">Sign in with Google, choose your calling number and PIN, then approve Mac access.</p></div><button id="openOnboarding" class="primary">Continue setup</button></article>
+      <article id="updateCard" class="card update-card" hidden>
+        <span id="updateIcon" class="update-icon" aria-hidden="true">↻</span>
+        <div class="update-copy">
+          <div class="update-heading"><div><small>SOFTWARE UPDATE</small><h3 id="updateTitle">DialDo is up to date</h3></div><span id="updateVersion">v0.2.4</span></div>
+          <p id="updateMessage">Updates are verified, downloaded, and installed securely from DialDo.</p>
+          <div id="updateProgress" class="update-progress" hidden><i><span id="updateProgressBar"></span></i><small id="updateProgressText">Preparing download…</small></div>
+        </div>
+        <div class="update-actions"><button id="updateSecondary" class="secondary" type="button" hidden>Later</button><button id="updateAction" class="primary" type="button">Check for updates</button></div>
+      </article>
       <article id="billingCard" class="card billing-card" hidden>
         <div class="billing-offer"><span id="billingBadge">LAUNCH OFFER</span><h3 id="billingTitle">Free through August 15</h3><p id="billingMessage">Then $4.99/month for your personal number and Mac agent. Cancel anytime.</p></div>
         <div class="billing-price"><strong><small>$</small>4.99</strong><span>per month<br>after launch</span></div>

@@ -32,6 +32,10 @@ import { managedRequest } from "./managed-api.js";
 
 export type DesktopRuntime = {
   state(): Record<string, unknown>;
+  updateState?(): Record<string, unknown>;
+  checkForUpdates?(manual?: boolean): Promise<Record<string, unknown>>;
+  downloadUpdate?(): Promise<Record<string, unknown>>;
+  installUpdate?(): void;
   permissionState?(): Promise<Record<string, boolean | null | string>>;
   requestPermission?(pane: string): Promise<Record<string, boolean | null | string>>;
   saveSettings(input: Record<string, unknown>): Promise<void>;
@@ -320,6 +324,32 @@ export async function createApp(appConfig: AppConfig = config, desktopRuntime?: 
   app.post("/api/desktop/restart", (_req, res) => {
     if (!desktopRuntime) return res.status(404).json({ error: "Desktop restart is unavailable in server mode." });
     res.json({ ok: true }); setTimeout(() => desktopRuntime.restart(), 200);
+  });
+  app.get("/api/desktop/update", (_req, res) => {
+    if (!desktopRuntime?.updateState) return res.status(404).json({ error: "Desktop updates are unavailable in server mode." });
+    res.json({ update: desktopRuntime.updateState() });
+  });
+  app.post("/api/desktop/update/check", async (_req, res, next) => {
+    try {
+      if (!desktopRuntime?.checkForUpdates) return res.status(404).json({ error: "Desktop updates are unavailable in server mode." });
+      res.json({ update: await desktopRuntime.checkForUpdates(true) });
+    } catch (error) { next(error); }
+  });
+  app.post("/api/desktop/update/download", async (_req, res, next) => {
+    try {
+      if (!desktopRuntime?.downloadUpdate) return res.status(404).json({ error: "Desktop updates are unavailable in server mode." });
+      res.json({ update: await desktopRuntime.downloadUpdate() });
+    } catch (error) { next(error); }
+  });
+  app.post("/api/desktop/update/install", (_req, res, next) => {
+    try {
+      if (!desktopRuntime?.installUpdate) return res.status(404).json({ error: "Desktop updates are unavailable in server mode." });
+      res.json({ ok: true });
+      setTimeout(() => {
+        try { desktopRuntime.installUpdate?.(); }
+        catch (error) { console.error("DialDo update installation could not start", error); }
+      }, 200);
+    } catch (error) { next(error); }
   });
   app.get("/api/permissions", async (_req, res) => {
     const desktopPermissions = await desktopRuntime?.permissionState?.();

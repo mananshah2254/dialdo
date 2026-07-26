@@ -1,4 +1,4 @@
-let state = { tasks: [], tools: [], users: [], usage: { totals: {}, byUser: [], projection: {} }, setup: {}, permissions: {}, billing: null, account: { signedIn: false }, googleConnection: { available: false, connected: false, pending: false }, desktop: { isDesktopApp: false } };
+let state = { tasks: [], tools: [], users: [], usage: { totals: {}, byUser: [], projection: {} }, setup: {}, permissions: {}, billing: null, account: { signedIn: false }, googleConnection: { available: false, connected: false, pending: false }, desktop: { isDesktopApp: false }, update: null };
 let demoTaskId = null;
 let numberUserId = null;
 let pendingNumber = null;
@@ -121,6 +121,7 @@ function render() {
   $("#desktopSetupCard").hidden = !state.desktop?.isDesktopApp;
   renderSetupSummary(users);
   renderBilling();
+  renderUpdate();
   if ($("#onboardingDialog")?.open && onboardingStep === 3) renderOnboardingPermissionState();
   const needsPermissionReview = state.desktop?.onboardingComplete && users.length > 0 && state.permissions?.accessibility === false;
   const needsAccount = state.desktop?.isDesktopApp && state.managed && !state.account?.signedIn;
@@ -225,23 +226,126 @@ function renderBilling() {
   }
 }
 
+function formatBytes(value) {
+  const bytes = Number(value || 0);
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 MB";
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(bytes >= 100 * 1024 * 1024 ? 0 : 1)} MB`;
+}
+
+function renderUpdate() {
+  const card = $("#updateCard");
+  if (!card) return;
+  const update = state.update;
+  card.hidden = !state.desktop?.isDesktopApp || !update?.supported;
+  if (card.hidden) return;
+
+  const phase = update.phase || "idle";
+  const active = ["checking", "downloading"].includes(phase);
+  const percent = Math.max(0, Math.min(100, Number(update.percent || 0)));
+  const title = {
+    idle: "Keep DialDo current",
+    checking: "Checking for updates…",
+    "up-to-date": "DialDo is up to date",
+    available: `DialDo ${update.availableVersion || ""} is available`,
+    downloading: `Downloading DialDo ${update.availableVersion || ""}`,
+    downloaded: "Update ready to install",
+    error: "The update could not finish"
+  }[phase] || "Software update";
+  const actionLabel = {
+    idle: "Check for updates",
+    checking: "Checking…",
+    "up-to-date": "Check again",
+    available: "Download update",
+    downloading: `${Math.round(percent)}% downloaded`,
+    downloaded: "Restart and update",
+    error: update.availableVersion ? "Try download again" : "Try again"
+  }[phase] || "Check for updates";
+
+  card.dataset.phase = phase;
+  $("#updateTitle").textContent = title.trim();
+  $("#updateMessage").textContent = update.message || "Updates are signed and verified before installation.";
+  $("#updateVersion").textContent = update.availableVersion
+    ? `v${update.currentVersion} → v${update.availableVersion}`
+    : `v${update.currentVersion}`;
+  $("#updateIcon").textContent = phase === "downloaded" ? "✓" : phase === "error" ? "!" : "↻";
+  $("#updateAction").textContent = actionLabel;
+  $("#updateAction").disabled = active;
+  $("#updateSecondary").hidden = phase !== "downloaded";
+  $("#updateProgress").hidden = phase !== "downloading";
+  $("#updateProgressBar").style.width = `${percent}%`;
+  const speed = update.bytesPerSecond ? ` · ${formatBytes(update.bytesPerSecond)}/s` : "";
+  const size = update.total ? `${formatBytes(update.transferred)} of ${formatBytes(update.total)}` : "Preparing download…";
+  $("#updateProgressText").textContent = `${size}${speed}`;
+}
+
+let updateRefreshInFlight = false;
+async function refreshUpdateStatus() {
+  if (!state.desktop?.isDesktopApp || updateRefreshInFlight) return;
+  updateRefreshInFlight = true;
+  try {
+    const result = await api("/api/desktop/update");
+    state.update = result.update;
+    renderUpdate();
+  } catch {
+    // The main refresh handles connection errors. Update polling stays unobtrusive.
+  } finally {
+    updateRefreshInFlight = false;
+  }
+}
+
 async function refresh() {
   try {
-    const [nextState, permissions, billing, account] = await Promise.all([
+    const [nextState, permissions, billing, account, updateResult] = await Promise.all([
       api("/api/state"),
       api("/api/permissions").catch(() => ({})),
       api("/api/billing").catch(() => null),
-      api("/api/account").catch(() => ({ signedIn: false }))
+      api("/api/account").catch(() => ({ signedIn: false })),
+      api("/api/desktop/update").catch(() => null)
     ]);
     const selectedId = nextState.users?.find((user) => user.id === $("#userSelect")?.value)?.id || nextState.users?.[0]?.id;
     const googleConnection = selectedId
       ? await api(`/api/google/status?user=${encodeURIComponent(selectedId)}`).catch((error) => ({ available: false, connected: false, pending: false, error: error.message }))
       : { available: Boolean(nextState.googleConfigured), connected: false, pending: false };
-    state = { ...nextState, permissions, billing, account, googleConnection };
+    state = { ...nextState, permissions, billing, account, googleConnection, update: updateResult?.update || null };
     render();
   }
   catch { $("#connectionText").textContent = "Agent disconnected"; $(".status .dot").style.background = "#ff7185"; }
 }
+
+$("#updateAction")?.addEventListener("click", async () => {
+  const button = $("#updateAction");
+  const phase = state.update?.phase || "idle";
+  if (["checking", "downloading"].includes(phase)) return;
+  button.disabled = true;
+  try {
+    if (phase === "downloaded") {
+      button.textContent = "Restarting…";
+      await api("/api/desktop/update/install", { method: "POST", body: "{}" });
+      return;
+    }
+    const shouldDownload = phase === "available" || (phase === "error" && state.update?.availableVersion);
+    const result = await api(shouldDownload ? "/api/desktop/update/download" : "/api/desktop/update/check", { method: "POST", body: "{}" });
+    state.update = result.update;
+    renderUpdate();
+  } catch (error) {
+    notify(error.message, true);
+    await refreshUpdateStatus();
+  } finally {
+    if (state.update?.phase !== "downloaded") button.disabled = ["checking", "downloading"].includes(state.update?.phase);
+  }
+});
+
+$("#updateSecondary")?.addEventListener("click", () => {
+  notify("The update will remain ready until you restart DialDo.");
+  showView("home");
+});
+
+setInterval(() => {
+  if (!state.desktop?.isDesktopApp) return;
+  const active = ["checking", "downloading"].includes(state.update?.phase);
+  if (active || Date.now() % 30_000 < 3_000) void refreshUpdateStatus();
+}, 2_500);
 
 $("#billingAction")?.addEventListener("click", async () => {
   try {

@@ -12,9 +12,9 @@ Examples:
 - “Open YouTube, search for a football stream, and play one result.”
 - “Find the Q3 presentation and email it to me.”
 
-> **Project status:** DialDo 0.2.3 is a controlled beta for Apple Silicon Macs running macOS 12 or later. The current public beta is not yet Apple Developer ID signed or notarized, so macOS may show a security warning during installation.
+> **Project status:** DialDo 0.2.4 is a controlled beta for Apple Silicon Macs running macOS 12 or later. Public releases are signed with DialDo's Apple Developer ID and notarized by Apple.
 
-[Website](https://dialdo.com) · [Download DialDo 0.2.3](https://github.com/mananshah2254/dialdo-downloads/releases/download/v0.2.3/DialDo-0.2.3.dmg) · [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Costs](docs/COSTS.md)
+[Website](https://dialdo.com) · [Download DialDo 0.2.4](https://github.com/mananshah2254/dialdo-downloads/releases/download/v0.2.4/DialDo-0.2.4.dmg) · [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Costs](docs/COSTS.md)
 
 ## How it works
 
@@ -86,6 +86,7 @@ The important idea is that **the public phone service and the private computer a
 | **Vitest** | Runs automated tests | Fast tests help protect authentication, billing, routing, and automation logic |
 | **Cloudflare** | Provides HTTPS/DNS for the public domains and hosts the marketing site | It keeps TLS and static hosting simple and inexpensive |
 | **GitHub Releases** | Hosts the downloadable DMG installer | It provides a stable public download with file integrity information |
+| **electron-updater** | Checks, downloads, and installs signed updates inside DialDo | Users install the updater-enabled version once, then future releases need one restart click |
 
 ## Why we designed it this way
 
@@ -133,10 +134,11 @@ The orchestrator applies confirmation, limits, logging, and completion checks ar
 - Local task history, evidence, estimated AI usage, and structured logs
 - Stripe subscription and usage-limit enforcement
 - Automatic restoration of an existing account and assigned number after reinstall
+- Signed in-app updates with download progress and one-click restart
 
 ## Install the beta
 
-1. Download [DialDo-0.2.3.dmg](https://github.com/mananshah2254/dialdo-downloads/releases/download/v0.2.3/DialDo-0.2.3.dmg).
+1. Download [DialDo-0.2.4.dmg](https://github.com/mananshah2254/dialdo-downloads/releases/download/v0.2.4/DialDo-0.2.4.dmg).
 2. Open the DMG and drag **DialDo** into **Applications**.
 3. Open DialDo and continue with Google.
 4. Enter the private invitation access code.
@@ -145,7 +147,7 @@ The orchestrator applies confirmation, limits, logging, and completion checks ar
 7. Approve Accessibility, Automation, Screen Recording, and any optional file access required for the tasks you want to run.
 8. Call the assigned number while the Mac is awake, online, and logged in.
 
-Because the beta is not yet notarized, Finder may require **Control-click DialDo → Open** on the first launch. Do not disable Gatekeeper or weaken Keychain security.
+Apple may still show the normal first-open confirmation for an app downloaded from the internet. The public installer should not require disabling Gatekeeper or using a Control-click workaround.
 
 ## Beginner development setup
 
@@ -184,8 +186,15 @@ Never commit `.env`. It is already excluded by `.gitignore`.
 | `npm run test:live` | Exercise configured live providers and real integrations |
 | `npm run dist:mac` | Build the Apple Silicon Mac installer |
 | `npm run dist:mac:x64` | Build the Intel Mac installer |
+| `npm run release:mac` | Build, sign, notarize, staple, and prepare the Apple Silicon installer and update feed |
 
 `npm run test:live` can make real paid API requests. Use test credentials and provider spending limits.
+
+### Desktop updates
+
+Version 0.2.4 is the one-time bridge release that adds the updater. A Mac running 0.2.3 or older must install 0.2.4 manually once. After that, DialDo checks the public production release feed after startup and every six hours. The user can also open **Setup → Software Update** or choose **Check for Updates…** from the menu-bar icon. DialDo downloads only a signed release, shows progress, and installs it after the user clicks **Restart and update**.
+
+Each update release must include `DialDo-<version>.zip`, its `.blockmap`, and `latest-mac.yml` in addition to the public DMG. Do not publish a draft or prerelease as the production update feed. The release script validates the Developer ID signature, submits the app and DMG to Apple, staples the notarization ticket, and regenerates update metadata from the final ZIP.
 
 ## Environment configuration
 

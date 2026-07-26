@@ -1,0 +1,5 @@
+provider: github
+owner: mananshah2254
+repo: dialdo-downloads
+releaseType: release
+updaterCacheDirName: dialdo-updater
