@@ -165,7 +165,7 @@ export class ControlPlaneStore {
       this.db.exec("UPDATE accounts SET access_approved_at = COALESCE(terms_accepted_at, created_at) WHERE access_approved_at IS NULL");
     }
     const authColumns = new Set((this.db.prepare("PRAGMA table_info(auth_attempts)").all() as Array<{ name: string }>).map((column) => column.name));
-    if (!authColumns.has("terms_version")) this.db.exec("ALTER TABLE auth_attempts ADD COLUMN terms_version TEXT NOT NULL DEFAULT '2026-07-16'");
+    if (!authColumns.has("terms_version")) this.db.exec("ALTER TABLE auth_attempts ADD COLUMN terms_version TEXT NOT NULL DEFAULT '2026-07-27'");
     this.db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_billing_account ON billing_accounts(account_id) WHERE account_id IS NOT NULL");
     this.db.exec("UPDATE billing_accounts SET status_changed_at = updated_at WHERE status_changed_at IS NULL");
     this.db.exec("DELETE FROM auth_attempts WHERE datetime(expires_at) < datetime('now', '-1 day')");
@@ -254,7 +254,7 @@ export class ControlPlaneStore {
     this.database().prepare(`
       INSERT INTO auth_attempts(id, secret_hash, state_hash, device_id, device_token_hash, label, code_verifier, terms_version, created_at, expires_at)
       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, tokenHash(secret), tokenHash(input.state), input.deviceId, tokenHash(input.deviceToken), input.label, input.codeVerifier, input.termsVersion ?? "2026-07-16", createdAt.toISOString(), expiresAt.toISOString());
+    `).run(id, tokenHash(secret), tokenHash(input.state), input.deviceId, tokenHash(input.deviceToken), input.label, input.codeVerifier, input.termsVersion ?? "2026-07-27", createdAt.toISOString(), expiresAt.toISOString());
     return { id, secret, expiresAt: expiresAt.toISOString() };
   }
 
@@ -309,7 +309,30 @@ export class ControlPlaneStore {
         if (previousNumber?.phone_number) this.database().prepare("UPDATE phone_numbers SET device_id = ? WHERE phone_number = ?").run(deviceId, previousNumber.phone_number);
       }
       const accountBilling = this.database().prepare("SELECT device_id FROM billing_accounts WHERE account_id = ?").get(accountId) as { device_id?: string } | undefined;
-      if (!accountBilling?.device_id) this.database().prepare("UPDATE billing_accounts SET account_id = ? WHERE device_id = ? AND account_id IS NULL").run(accountId, deviceId);
+      if (accountBilling?.device_id && accountBilling.device_id !== deviceId) {
+        const destinationBilling = this.database().prepare("SELECT customer_id, subscription_id FROM billing_accounts WHERE device_id = ?").get(deviceId) as { customer_id?: string; subscription_id?: string } | undefined;
+        if (destinationBilling?.customer_id || destinationBilling?.subscription_id) {
+          throw new Error("This Mac already has billing state that belongs to another installation.");
+        }
+        this.database().prepare("DELETE FROM billing_accounts WHERE device_id = ? AND account_id IS NULL").run(deviceId);
+        this.database().prepare("UPDATE billing_accounts SET device_id = ?, updated_at = ? WHERE account_id = ?").run(deviceId, now, accountId);
+      } else if (!accountBilling?.device_id) {
+        this.database().prepare("UPDATE billing_accounts SET account_id = ? WHERE device_id = ? AND account_id IS NULL").run(accountId, deviceId);
+      }
+      const usageRows = this.database().prepare(`
+        SELECT u.period, SUM(u.ai_requests) AS ai_requests, SUM(u.sms_messages) AS sms_messages,
+               SUM(u.call_seconds) AS call_seconds, MAX(u.updated_at) AS updated_at
+        FROM monthly_usage u JOIN devices d ON d.id = u.device_id
+        WHERE d.account_id = ? GROUP BY u.period
+      `).all(accountId) as Array<{ period: string; ai_requests: number; sms_messages: number; call_seconds: number; updated_at: string }>;
+      if (usageRows.length) {
+        this.database().prepare("DELETE FROM monthly_usage WHERE device_id IN (SELECT id FROM devices WHERE account_id = ?)").run(accountId);
+        const insertUsage = this.database().prepare(`
+          INSERT INTO monthly_usage(device_id, period, ai_requests, sms_messages, call_seconds, updated_at)
+          VALUES(?, ?, ?, ?, ?, ?)
+        `);
+        for (const usage of usageRows) insertUsage.run(deviceId, usage.period, usage.ai_requests, usage.sms_messages, usage.call_seconds, usage.updated_at);
+      }
       this.database().prepare("UPDATE auth_attempts SET completed_at = ?, account_id = ? WHERE id = ?").run(now, accountId, String(attempt.id));
       this.database().exec("COMMIT");
       accountRow = this.database().prepare("SELECT * FROM accounts WHERE id = ?").get(accountId) as Record<string, unknown>;
@@ -418,7 +441,9 @@ export class ControlPlaneStore {
   }
 
   hasBillingEvent(eventId: string) {
-    return Boolean(this.database().prepare("SELECT 1 AS found FROM billing_events WHERE event_id = ?").get(eventId));
+    const row = this.database().prepare("SELECT EXISTS(SELECT 1 FROM billing_events WHERE event_id = ?) AS found")
+      .get(eventId) as { found?: number } | undefined;
+    return Boolean(row?.found);
   }
 
   getMonthlyUsage(deviceId: string, period = new Date().toISOString().slice(0, 7)): MonthlyUsage {
@@ -463,7 +488,8 @@ export class ControlPlaneStore {
   private usageOwner(deviceId: string) {
     const row = this.database().prepare(`
       SELECT COALESCE(
-        (SELECT owner.id FROM devices owner WHERE owner.account_id = current.account_id ORDER BY owner.created_at ASC LIMIT 1),
+        (SELECT owner.id FROM devices owner WHERE owner.account_id = current.account_id
+         ORDER BY owner.enabled DESC, owner.last_seen_at DESC, owner.created_at DESC LIMIT 1),
         current.id
       ) AS id
       FROM devices current WHERE current.id = ?

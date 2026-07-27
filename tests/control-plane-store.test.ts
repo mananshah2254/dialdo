@@ -41,8 +41,11 @@ describe("managed control-plane store", () => {
     store.upsertBillingAccount({ deviceId: id, customerId: "cus_test", subscriptionId: "sub_test", status: "active", currentPeriodEnd: "2026-09-16T05:00:00.000Z", cancelAtPeriodEnd: false });
     expect(store.getBillingAccount(id)).toMatchObject({ customerId: "cus_test", subscriptionId: "sub_test", status: "active" });
     expect(store.findBillingAccount({ subscriptionId: "sub_test" })?.deviceId).toBe(id);
+    expect(store.hasBillingEvent("evt_not_recorded")).toBe(false);
     expect(store.recordBillingEvent("evt_test", "customer.subscription.updated")).toBe(true);
     expect(store.recordBillingEvent("evt_test", "customer.subscription.updated")).toBe(false);
+    expect(store.hasBillingEvent("evt_test")).toBe(true);
+    expect(store.hasBillingEvent("evt_still_not_recorded")).toBe(false);
     store.incrementMonthlyUsage(id, "ai_requests", 2, "2026-08");
     store.incrementMonthlyUsage(id, "call_seconds", 61, "2026-08");
     expect(store.getMonthlyUsage(id, "2026-08")).toMatchObject({ aiRequests: 2, callSeconds: 61, smsMessages: 0 });
@@ -175,7 +178,16 @@ describe("managed control-plane store", () => {
     expect(store.getNumberForDevice(oldId)).toBeUndefined();
     expect(store.getNumberForDevice(newId)?.phoneNumber).toBe("+13125550333");
     expect(store.getBillingAccount(newId)).toMatchObject({ accountId: account.id, customerId: "cus_transfer", subscriptionId: "sub_transfer", status: "active" });
+    expect(store.findBillingAccount({ subscriptionId: "sub_transfer" })?.deviceId).toBe(newId);
     expect(store.getMonthlyUsage(newId, "2026-08").aiRequests).toBe(7);
     store.close();
+
+    const restarted = new ControlPlaneStore(directory); await restarted.load();
+    expect(restarted.authenticate(`${newId}.${newToken}`)).toBe(newId);
+    expect(restarted.getAccountForDevice(newId)).toMatchObject({ id: account.id, email: "new-address@example.com" });
+    expect(restarted.getNumberForDevice(newId)?.phoneNumber).toBe("+13125550333");
+    expect(restarted.getBillingAccount(newId)).toMatchObject({ customerId: "cus_transfer", subscriptionId: "sub_transfer", status: "active" });
+    expect(restarted.getMonthlyUsage(newId, "2026-08").aiRequests).toBe(7);
+    restarted.close();
   });
 });

@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
@@ -128,7 +128,7 @@ describe("managed control plane", () => {
         body: JSON.stringify({ model: "gpt-5.4-nano", input: "test" })
       });
       expect(response.status).toBe(402);
-      expect(await response.json()).toMatchObject({ billing: { allowed: false, state: "inactive", monthlyPriceCents: 499 } });
+      expect(await response.json()).toMatchObject({ billing: { allowed: false, state: "inactive", monthlyPriceCents: 999 } });
     } finally {
       await new Promise<void>((resolve) => created.server.close(() => resolve())); created.store.close();
     }
@@ -202,6 +202,87 @@ describe("managed control plane", () => {
       expect(await workspaceStatus.json()).toEqual({ status: "pending" });
     } finally {
       await new Promise<void>((resolve) => created.server.close(() => resolve())); created.store.close();
+    }
+  });
+
+  it("routes Stripe subscription state to the active replacement Mac and survives a gateway restart", async () => {
+    directory = await mkdtemp(path.join(os.tmpdir(), "dialdo-gateway-account-billing-test-"));
+    const sharedOptions = {
+      PORT: 8080,
+      CONTROL_PLANE_PUBLIC_URL: "https://voice.example.com",
+      CONTROL_PLANE_DATA_DIR: directory,
+      CONTROL_PLANE_ENROLLMENT_CODE: "correct-installation-code",
+      CONTROL_PLANE_ACCESS_CODE: "private-invite-code",
+      CONTROL_PLANE_AI_RPM: 10,
+      CONTROL_PLANE_MAX_CALL_SECONDS: 300,
+      BILLING_ENABLED: "true" as const,
+      BILLING_FREE_UNTIL: new Date("2020-01-01T00:00:00.000Z"),
+      BILLING_MONTHLY_PRICE_CENTS: 999,
+      STRIPE_SECRET_KEY: "sk_test_value",
+      STRIPE_PRICE_ID: "price_test_value",
+      STRIPE_WEBHOOK_SECRET: "whsec_test_value",
+      TWILIO_ACCOUNT_SID: `AC${"a".repeat(32)}`,
+      TWILIO_AUTH_TOKEN: "a".repeat(32),
+      OPENAI_API_KEY: "sk-test"
+    };
+    const created = await createControlPlane(sharedOptions);
+    const oldId = randomUUID(); const oldToken = randomBytes(32).toString("hex"); const oldState = randomBytes(32).toString("base64url");
+    created.store.createAuthAttempt({ deviceId: oldId, deviceToken: oldToken, label: "Old Mac", state: oldState, codeVerifier: "old" });
+    const account = created.store.completeAuthAttempt(oldState, { subject: "google-paid-user", email: "paid@example.com", name: "Paid User" });
+    created.store.approveAccountAccess(oldId);
+    const newId = randomUUID(); const newToken = randomBytes(32).toString("hex"); const newState = randomBytes(32).toString("base64url");
+    created.store.createAuthAttempt({ deviceId: newId, deviceToken: newToken, label: "Replacement Mac", state: newState, codeVerifier: "new" });
+    created.store.completeAuthAttempt(newState, { subject: "google-paid-user", email: "paid@example.com", name: "Paid User" });
+    expect(created.store.getActiveDeviceForAccount(account.id)).toBe(newId);
+    await new Promise<void>((resolve) => created.server.listen(0, "127.0.0.1", resolve));
+    const port = (created.server.address() as AddressInfo).port; const origin = `http://127.0.0.1:${port}`;
+    const event = {
+      id: `evt_${randomUUID().replaceAll("-", "")}`,
+      type: "customer.subscription.updated",
+      created: Math.floor(Date.now() / 1000),
+      data: { object: {
+        id: "sub_account_recovery",
+        customer: "cus_account_recovery",
+        status: "active",
+        cancel_at_period_end: false,
+        metadata: { accountId: account.id, deviceId: oldId },
+        items: { data: [{ current_period_end: Math.floor(new Date("2026-09-16T05:00:00.000Z").getTime() / 1000) }] }
+      } }
+    };
+    const body = JSON.stringify(event);
+    const signature = createHmac("sha256", sharedOptions.STRIPE_WEBHOOK_SECRET).update(`${event.created}.${body}`).digest("hex");
+    try {
+      expect(created.store.hasBillingEvent(event.id)).toBe(false);
+      const webhook = await fetch(`${origin}/v1/stripe/webhook`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "stripe-signature": `t=${event.created},v1=${signature}` },
+        body
+      });
+      expect(webhook.status).toBe(200);
+      expect(await webhook.json()).toEqual({ received: true });
+      expect(created.store.findBillingAccount({ subscriptionId: "sub_account_recovery" })?.deviceId).toBe(newId);
+      const duplicate = await fetch(`${origin}/v1/stripe/webhook`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "stripe-signature": `t=${event.created},v1=${signature}` },
+        body
+      });
+      expect(await duplicate.json()).toEqual({ received: true, duplicate: true });
+      const billing = await fetch(`${origin}/v1/billing`, { headers: { authorization: `Bearer ${newId}.${newToken}` } });
+      expect(await billing.json()).toMatchObject({ allowed: true, state: "active", monthlyPriceCents: 999, hasSubscription: true });
+      const oldBilling = await fetch(`${origin}/v1/billing`, { headers: { authorization: `Bearer ${oldId}.${oldToken}` } });
+      expect(oldBilling.status).toBe(401);
+    } finally {
+      await new Promise<void>((resolve) => created.server.close(() => resolve())); created.store.close();
+    }
+
+    const restarted = await createControlPlane(sharedOptions);
+    await new Promise<void>((resolve) => restarted.server.listen(0, "127.0.0.1", resolve));
+    const restartedOrigin = `http://127.0.0.1:${(restarted.server.address() as AddressInfo).port}`;
+    try {
+      const billing = await fetch(`${restartedOrigin}/v1/billing`, { headers: { authorization: `Bearer ${newId}.${newToken}` } });
+      expect(await billing.json()).toMatchObject({ allowed: true, state: "active", monthlyPriceCents: 999, hasSubscription: true });
+    } finally {
+      await new Promise<void>((resolve) => restarted.server.close(() => resolve())); restarted.store.close();
     }
   });
 });

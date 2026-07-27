@@ -4,15 +4,15 @@ Research date: July 14, 2026. USD, US local numbers, excluding taxes, regulatory
 
 ## Customer price and margin guardrails
 
-DialDo Personal is **free through August 15, 2026**, then **$4.99/month per Mac and dedicated number**. No card is required during the launch period; customers can optionally add one early, with billing beginning after the free cutoff. The included fair-use limits are 60 call minutes, 1,000 managed AI requests, and 50 SMS/MMS notifications per calendar month.
+DialDo Personal is **free through August 15, 2026**, then **$9.99/month per account, one active Mac, and one dedicated number**. No card is required during the launch period; customers can optionally add one early, with billing beginning after the free cutoff. The included fair-use limits are 60 call minutes, 1,000 managed AI requests, and 50 SMS/MMS notifications per calendar month.
 
-At Stripe's standard US online-card rate of 2.9% + $0.30, a successful $4.99 domestic-card charge has an estimated $0.44 processing fee and leaves about $4.55 before refunds, taxes, disputes, carrier, AI, speech, hosting, and support. Under the Nano-only floor below, estimated service cost is roughly $2.04/user/month, leaving about $2.51 gross contribution. Mini visual work, cloud speech, SMS, and hosted search can raise that materially, so the $4.99 plan needs measured fair-use limits rather than an unlimited promise.
+At Stripe's standard US online-card rate of 2.9% + $0.30, a successful $9.99 domestic-card charge has an estimated $0.59 processing fee. Under the Nano-only floor below, estimated service cost is roughly $2.04/user/month, leaving about $7.36 gross contribution before refunds, taxes, disputes, support, maintenance, and usage above the assumptions. Mini visual work, cloud speech, SMS, and hosted search can raise cost materially, so the plan uses measured fair-use limits rather than an unlimited promise.
 
 | Paying users | Subscription revenue | Approx. Stripe fees | Low-cost service estimate | Approx. gross contribution* |
 |---:|---:|---:|---:|---:|
-| 1 | $4.99 | $0.44 | $2.04 | $2.51 |
-| 10 | $49.90 | $4.45 | $20.40 | $25.05 |
-| 100 | $499.00 | $44.47 | $204.00 | $250.53 |
+| 1 | $9.99 | $0.59 | $2.04 | $7.36 |
+| 10 | $99.90 | $5.90 | $20.40 | $73.60 |
+| 100 | $999.00 | $58.97 | $204.00 | $736.03 |
 
 \*Before taxes, refunds, disputes, support, maintenance, Railway overages, and unusual high-cost automation.
 

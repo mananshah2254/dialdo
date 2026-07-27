@@ -12,9 +12,9 @@ Examples:
 - “Open YouTube, search for a football stream, and play one result.”
 - “Find the Q3 presentation and email it to me.”
 
-> **Project status:** DialDo 0.2.4 is a controlled beta for Apple Silicon Macs running macOS 12 or later. Public releases are signed with DialDo's Apple Developer ID and notarized by Apple.
+> **Project status:** DialDo 0.2.5 is a controlled beta for Apple Silicon Macs running macOS 12 or later. Public releases are signed with DialDo's Apple Developer ID and notarized by Apple.
 
-[Website](https://dialdo.com) · [Download DialDo 0.2.4](https://github.com/mananshah2254/dialdo-downloads/releases/download/v0.2.4/DialDo-0.2.4.dmg) · [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Costs](docs/COSTS.md)
+[Website](https://dialdo.com) · [Download DialDo 0.2.5](https://github.com/mananshah2254/dialdo-downloads/releases/download/v0.2.5/DialDo-0.2.5.dmg) · [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Costs](docs/COSTS.md)
 
 ## How it works
 
@@ -138,7 +138,7 @@ The orchestrator applies confirmation, limits, logging, and completion checks ar
 
 ## Install the beta
 
-1. Download [DialDo-0.2.4.dmg](https://github.com/mananshah2254/dialdo-downloads/releases/download/v0.2.4/DialDo-0.2.4.dmg).
+1. Download [DialDo-0.2.5.dmg](https://github.com/mananshah2254/dialdo-downloads/releases/download/v0.2.5/DialDo-0.2.5.dmg).
 2. Open the DMG and drag **DialDo** into **Applications**.
 3. Open DialDo and continue with Google.
 4. Enter the private invitation access code.

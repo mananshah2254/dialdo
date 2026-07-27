@@ -27,6 +27,15 @@ export type BillingEntitlement = {
   cancelAtPeriodEnd: boolean;
 };
 
+export function formatMonthlyPrice(config: Pick<BillingConfig, "monthlyPriceCents" | "currency">) {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: config.currency.toUpperCase(),
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  }).format(config.monthlyPriceCents / 100);
+}
+
 export function billingEntitlement(account: BillingAccount | undefined, config: BillingConfig, now = new Date()): BillingEntitlement {
   const common = {
     freeUntil: config.freeUntil.toISOString(), monthlyPriceCents: config.monthlyPriceCents,
@@ -44,7 +53,7 @@ export function billingEntitlement(account: BillingAccount | undefined, config: 
     const graceEnd = new Date(new Date(account.statusChangedAt ?? account.updatedAt).getTime() + config.graceDays * 86_400_000);
     if (now < graceEnd) return { ...common, allowed: true, state: "grace", message: "Payment needs attention. DialDo remains active during the grace period." };
   }
-  return { ...common, allowed: false, state: "inactive", message: "A $4.99 monthly subscription is required to use DialDo." };
+  return { ...common, allowed: false, state: "inactive", message: `A ${formatMonthlyPrice(config)} monthly subscription is required to use DialDo.` };
 }
 
 export function billingStatus(account: BillingAccount | undefined, usage: MonthlyUsage, config: BillingConfig, now = new Date()) {

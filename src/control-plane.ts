@@ -15,7 +15,7 @@ import {
   type GoogleAccountAuthConfig
 } from "./account-auth.js";
 import { ControlPlaneStore } from "./control-plane-store.js";
-import { billingEntitlement, billingStatus, checkoutBillingAccount, createCheckoutSession, createPortalSession, hasManageableSubscription, linkStripeCustomerToAccount, subscriptionPeriodEnd, verifyStripeWebhook, type BillingConfig } from "./billing.js";
+import { billingEntitlement, billingStatus, checkoutBillingAccount, createCheckoutSession, createPortalSession, formatMonthlyPrice, hasManageableSubscription, linkStripeCustomerToAccount, subscriptionPeriodEnd, verifyStripeWebhook, type BillingConfig } from "./billing.js";
 import { logger } from "./logger.js";
 
 const environmentSchema = z.object({
@@ -28,7 +28,7 @@ const environmentSchema = z.object({
   CONTROL_PLANE_MAX_CALL_SECONDS: z.coerce.number().int().min(60).max(7200).default(900),
   BILLING_ENABLED: z.enum(["true", "false"]).default("true"),
   BILLING_FREE_UNTIL: z.coerce.date().default(new Date("2026-08-16T05:00:00.000Z")),
-  BILLING_MONTHLY_PRICE_CENTS: z.coerce.number().int().min(50).default(499),
+  BILLING_MONTHLY_PRICE_CENTS: z.coerce.number().int().min(50).default(999),
   BILLING_CURRENCY: z.string().length(3).default("usd"),
   BILLING_GRACE_DAYS: z.coerce.number().int().min(0).max(30).default(3),
   BILLING_MAX_AI_REQUESTS: z.coerce.number().int().min(1).default(1000),
@@ -191,7 +191,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
 
   app.get("/billing/success", (_req, res) => res.type("html").send("<!doctype html><meta charset=utf-8><title>DialDo activated</title><style>body{font:18px system-ui;background:#07100d;color:#eafff4;display:grid;place-items:center;min-height:100vh}main{max-width:560px;padding:40px;text-align:center}h1{color:#baff31}</style><main><h1>DialDo is activated</h1><p>Your subscription is ready. Return to the DialDo app and continue setup.</p></main>"));
   app.get("/billing/cancel", (_req, res) => res.type("html").send("<!doctype html><meta charset=utf-8><title>Checkout canceled</title><style>body{font:18px system-ui;background:#07100d;color:#eafff4;display:grid;place-items:center;min-height:100vh}main{max-width:560px;padding:40px;text-align:center}</style><main><h1>Checkout canceled</h1><p>No payment was made. Return to DialDo whenever you are ready.</p></main>"));
-  const legalPage = (title: string, sections: Array<[string, string]>) => `<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width"><title>${xmlEscape(title)} · DialDo</title><style>body{font:16px/1.65 system-ui;background:#f3f0e9;color:#181713;margin:0}main{max-width:760px;margin:50px auto;padding:42px;background:#fffdf8;border:1px solid #d8d2c7;border-radius:24px}h1{font-size:36px;margin:0 0 8px}h2{font-size:18px;margin:28px 0 7px}p{color:#5f594f}small{color:#81796d}a{color:#5b4cdd}@media(max-width:820px){main{margin:0;border:0;border-radius:0;padding:28px}}</style></head><body><main><small>Effective July 16, 2026</small><h1>${xmlEscape(title)}</h1>${sections.map(([heading, body]) => `<h2>${xmlEscape(heading)}</h2><p>${xmlEscape(body)}</p>`).join("")}<p><a href="/health">DialDo service status</a></p></main></body></html>`;
+  const legalPage = (title: string, sections: Array<[string, string]>) => `<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width"><title>${xmlEscape(title)} · DialDo</title><style>body{font:16px/1.65 system-ui;background:#f3f0e9;color:#181713;margin:0}main{max-width:760px;margin:50px auto;padding:42px;background:#fffdf8;border:1px solid #d8d2c7;border-radius:24px}h1{font-size:36px;margin:0 0 8px}h2{font-size:18px;margin:28px 0 7px}p{color:#5f594f}small{color:#81796d}a{color:#5b4cdd}@media(max-width:820px){main{margin:0;border:0;border-radius:0;padding:28px}}</style></head><body><main><small>Effective July 27, 2026</small><h1>${xmlEscape(title)}</h1>${sections.map(([heading, body]) => `<h2>${xmlEscape(heading)}</h2><p>${xmlEscape(body)}</p>`).join("")}<p><a href="/health">DialDo service status</a></p></main></body></html>`;
   app.get("/privacy", (_req, res) => res.type("html").send(legalPage("Privacy Notice", [
     ["What DialDo processes", "DialDo stores your verified Google account identifier, name, email, paired Mac identifiers, assigned phone number, subscription status, usage totals, and security/audit records. Optional Gmail, Calendar, and Drive refresh tokens are stored in that Mac's Keychain; the gateway handles them transiently during OAuth exchange and access-token refresh. Google passwords and full payment-card details are never received by DialDo."],
     ["Voice and AI data", "Phone audio is transmitted through Twilio and may be transcribed or processed by configured AI providers to understand and perform your request. Local files remain on the Mac unless a requested task requires sending content to an external service, email recipient, or AI model."],
@@ -201,7 +201,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
   ])));
   app.get("/terms", (_req, res) => res.type("html").send(legalPage("Terms of Service", [
     ["The service", "DialDo provides a voice-controlled Mac agent, one active paired Mac, and one personal phone number per DialDo Personal account. Availability depends on the Mac being powered on, awake, online, logged in, and granted the necessary Apple permissions."],
-    ["Pricing", "Launch access is free through August 15, 2026 in America/Chicago. The advertised plan is $4.99 per month afterward, plus any clearly disclosed taxes or provider limits. A card is charged only after the user separately completes Stripe Checkout."],
+    ["Pricing", `Launch access is free through August 15, 2026 in America/Chicago. DialDo Personal is ${formatMonthlyPrice(billing)} per month afterward, plus any clearly disclosed taxes. It includes one active paired Mac, one dedicated number, and the usage allowances shown before checkout. A card is charged only after the user separately completes Stripe Checkout.`],
     ["Acceptable use", "Do not use DialDo to access another person’s computer or accounts without permission, violate law, evade security controls, send abuse or spam, or perform safety-critical actions where an automation mistake could cause harm."],
     ["Automation limitations", "Speech recognition, AI planning, browser automation, and computer control can misunderstand instructions or fail when interfaces, permissions, connectivity, or account sessions change. Review important results and keep backups."],
     ["Account security", "You are responsible for protecting your Google account, allowed caller number, spoken PIN, Mac login, and any connected provider accounts. Signing into a replacement Mac moves the DialDo seat and number away from the previous Mac."]
@@ -291,7 +291,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
       }).parse(req.body);
       const state = randomBytes(32).toString("base64url");
       const authorization = createGoogleSignIn(googleAuth, state);
-      const attempt = store.createAuthAttempt({ ...input, state, codeVerifier: authorization.verifier, termsVersion: "2026-07-16" });
+      const attempt = store.createAuthAttempt({ ...input, state, codeVerifier: authorization.verifier, termsVersion: "2026-07-27" });
       return res.status(201).json({ attemptId: attempt.id, secret: attempt.secret, expiresAt: attempt.expiresAt, url: authorization.url });
     } catch (error) { next(error); }
   });

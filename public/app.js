@@ -210,8 +210,14 @@ function renderBilling() {
   const labels = { launch_free: "FREE LAUNCH", trialing: "TRIAL ACTIVE", active: "ACTIVE", grace: "PAYMENT DUE", inactive: "ACTION REQUIRED", disabled: "BILLING DISABLED" };
   $("#billingBadge").textContent = labels[billing.state] || "DIALDO PERSONAL";
   $("#billingTitle").textContent = billing.state === "launch_free" ? "Free through August 15" : billing.state === "active" ? "DialDo Personal is active" : billing.state === "trialing" ? "Your free period is active" : billing.state === "grace" ? "Update your payment method" : billing.state === "inactive" ? "Reactivate DialDo" : "DialDo Personal";
+  const monthlyPrice = new Intl.NumberFormat("en-US", {
+    style: "currency", currency: String(billing.currency || "usd").toUpperCase(),
+    minimumFractionDigits: 2, maximumFractionDigits: 2
+  }).format(Number(billing.monthlyPriceCents || 999) / 100);
+  const price = $("#billingPrice");
+  if (price) price.textContent = monthlyPrice;
   const accountEmail = state.account?.account?.email;
-  $("#billingMessage").textContent = `${billing.message || "Then $4.99/month for your personal number and Mac agent. Cancel anytime."}${accountEmail ? ` Signed in as ${accountEmail}; payment stays with this account.` : ""}`;
+  $("#billingMessage").textContent = `${billing.message || `Then ${monthlyPrice}/month for your personal number and Mac agent. Cancel anytime.`}${accountEmail ? ` Signed in as ${accountEmail}; payment stays with this account.` : ""}`;
   const limits = billing.limits || {}; const usage = billing.usage || {};
   $("#billingCallUsage").textContent = `${Math.ceil(Number(usage.callSeconds || 0) / 60)} / ${limits.callMinutes || 60} call min`;
   $("#billingAiUsage").textContent = `${Number(usage.aiRequests || 0).toLocaleString()} / ${Number(limits.aiRequests || 1000).toLocaleString()} AI requests`;
@@ -222,7 +228,7 @@ function renderBilling() {
     $("#billingAction").disabled = true;
   } else {
     $("#billingAction").disabled = false;
-    $("#billingAction").textContent = billing.hasSubscription || ["active", "trialing", "grace"].includes(billing.state) ? "Manage billing" : billing.state === "launch_free" ? "Add payment method" : "Subscribe for $4.99";
+    $("#billingAction").textContent = billing.hasSubscription || ["active", "trialing", "grace"].includes(billing.state) ? "Manage billing" : billing.state === "launch_free" ? "Add payment method" : `Subscribe for ${monthlyPrice}`;
   }
 }
 

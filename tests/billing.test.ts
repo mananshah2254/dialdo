@@ -4,7 +4,7 @@ import { billingEntitlement, billingStatus, checkoutBillingAccount, createChecko
 import type { BillingAccount } from "../src/control-plane-store.js";
 
 const config: BillingConfig = {
-  enabled: true, freeUntil: new Date("2026-08-16T05:00:00.000Z"), monthlyPriceCents: 499,
+  enabled: true, freeUntil: new Date("2026-08-16T05:00:00.000Z"), monthlyPriceCents: 999,
   currency: "usd", graceDays: 3, maxAiRequests: 1000, maxSmsMessages: 50, maxCallMinutes: 60,
   publicUrl: "https://voice.example.com"
 };
@@ -14,6 +14,14 @@ describe("billing entitlements", () => {
   it("allows every enrolled Mac through the end of August 15 without a card", () => {
     expect(billingEntitlement(undefined, config, new Date("2026-08-16T04:59:59.999Z"))).toMatchObject({ allowed: true, state: "launch_free" });
     expect(billingEntitlement(undefined, config, new Date("2026-08-16T05:00:00.000Z"))).toMatchObject({ allowed: false, state: "inactive" });
+  });
+
+  it("uses the configured price in inactive messaging", () => {
+    expect(billingEntitlement(undefined, config, new Date("2026-08-16T05:00:00.000Z"))).toMatchObject({
+      allowed: false,
+      monthlyPriceCents: 999,
+      message: "A $9.99 monthly subscription is required to use DialDo."
+    });
   });
 
   it("allows active subscriptions and gives past-due accounts only the configured grace period", () => {
