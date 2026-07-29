@@ -95,7 +95,7 @@
       </div>
       <div class="cost-grid">
         <article class="card cost-card"><div class="section-title"><div><p class="eyebrow">BY USER</p><h3>Measured API usage</h3></div></div><div id="usageRows" class="usage-rows"></div></article>
-        <article class="card cost-card"><div class="section-title"><div><p class="eyebrow">BUDGET MODEL COMPARISON</p><h3>300k input · 50k output</h3></div></div><div class="price-row selected"><b>GPT-5.4 Nano · default</b><span>$0.12/mo</span></div><div class="price-row"><b>GPT-5.4 Mini · visual tasks</b><span>$0.45/mo</span></div><p class="fineprint">DialDo uses Nano for simple planning and Mini only when screen control or recovery is needed. Reasoning cost only; speech, phone service, taxes, and carrier fees are separate.</p></article>
+        <article class="card cost-card"><div class="section-title"><div><p class="eyebrow">SMART MODEL COMPARISON</p><h3>300k input · 50k output</h3></div></div><div class="price-row selected"><b>GPT-5.6 Terra · recommended</b><span>$1.50/mo</span></div><div class="price-row"><b>GPT-5.6 Luna · economy</b><span>$0.60/mo</span></div><p class="fineprint">DialDo uses Terra for stronger planning, visual control, and recovery. Luna remains available for lower-cost, straightforward use. Reasoning cost only; speech, phone service, taxes, and carrier fees are separate.</p></article>
       </div>
     </section>
 
@@ -118,7 +118,7 @@
       <article id="updateCard" class="card update-card" hidden>
         <span id="updateIcon" class="update-icon" aria-hidden="true">↻</span>
         <div class="update-copy">
-          <div class="update-heading"><div><small>SOFTWARE UPDATE</small><h3 id="updateTitle">DialDo is up to date</h3></div><span id="updateVersion">v0.2.5</span></div>
+          <div class="update-heading"><div><small>SOFTWARE UPDATE</small><h3 id="updateTitle">DialDo is up to date</h3></div><span id="updateVersion">v0.2.6</span></div>
           <p id="updateMessage">Updates are verified, downloaded, and installed securely from DialDo.</p>
           <div id="updateProgress" class="update-progress" hidden><i><span id="updateProgressBar"></span></i><small id="updateProgressText">Preparing download…</small></div>
         </div>
@@ -159,7 +159,7 @@
           <label><span>Preferred US area code</span><input id="quickAreaCode" required inputmode="numeric" pattern="[0-9]{3}" maxlength="3" placeholder="312" /><small>An unused owned number is reused before buying one.</small></label>
           <label class="wide quick-workspace"><span>Workspace on this Mac</span><div><input id="quickWorkspace" required placeholder="/Users/alice/Documents" /><button id="quickChooseWorkspace" type="button" class="secondary">Choose folder</button></div><small>Tasks cannot access files outside this folder.</small></label>
           <label><span>Spoken PIN</span><input id="quickUserPin" required type="password" inputmode="numeric" pattern="[0-9]{4,12}" placeholder="4–12 digits" /></label>
-          <label><span>AI model</span><select id="quickUserModel"><option value="gpt-5.4-nano" selected>GPT-5.4 Nano · lowest cost</option><option value="gpt-5.4-mini">GPT-5.4 Mini · stronger</option></select><small>Nano is intended for short, straightforward tasks.</small></label>
+          <label><span>AI model</span><select id="quickUserModel"><option value="gpt-5.6-terra" selected>GPT-5.6 Terra · recommended</option><option value="gpt-5.6-luna">GPT-5.6 Luna · economy</option></select><small>Terra provides stronger planning and multi-step reasoning while remaining cost-balanced.</small></label>
           <label><span>Completion notification</span><select id="quickUserNotify"><option value="none">Only when requested</option><option value="sms">SMS after every task</option><option value="email">Email after every task</option></select></label>
           <label><span>Email or SMS destination</span><input id="quickUserNotifyTo" placeholder="alice@example.com" /></label>
         </div>
@@ -181,7 +181,7 @@
         <label class="wide"><span>Approved caller numbers</span><input id="userCallers" required placeholder="+13125550101, +13125550102" /><small>Exact E.164 numbers, separated by commas.</small></label>
         <label class="wide"><span>Local workspace</span><input id="userWorkspace" required placeholder="/Users/alice/Documents" /></label>
         <label><span>Voice PIN</span><input id="userPin" type="password" inputmode="numeric" pattern="[0-9]{4,12}" placeholder="4–12 digits" /><small id="pinHelp">Required for new users.</small></label>
-        <label><span>AI model</span><select id="userModel"><option value="gpt-5.4-nano" selected>GPT-5.4 Nano · lowest cost</option><option value="gpt-5.4-mini">GPT-5.4 Mini · stronger</option></select><small>Nano is intended for short, straightforward tasks.</small></label>
+        <label><span>AI model</span><select id="userModel"><option value="gpt-5.6-terra" selected>GPT-5.6 Terra · recommended</option><option value="gpt-5.6-luna">GPT-5.6 Luna · economy</option></select><small>Terra provides stronger planning and multi-step reasoning while remaining cost-balanced.</small></label>
         <label><span>Notification</span><select id="userNotify"><option value="none">None</option><option value="email">Email</option><option value="sms">SMS</option></select></label>
         <label><span>Destination</span><input id="userNotifyTo" placeholder="alice@example.com" /></label>
         <label class="toggle wide"><input id="userEnabled" type="checkbox" checked /><span>Allow this user to receive calls and run tasks</span></label>

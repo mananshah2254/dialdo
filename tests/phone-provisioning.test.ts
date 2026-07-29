@@ -76,7 +76,7 @@ describe("dedicated phone onboarding", () => {
     try {
       const payload = {
         id: "new-user", name: "New User", workspaceRoot: workspace, allowedCallers: ["+13125550101"],
-        pin: "2468", notifyChannel: "none", notifyTo: "", model: "gpt-5.4-nano", areaCode: 312,
+        pin: "2468", notifyChannel: "none", notifyTo: "", model: "gpt-5.6-terra", areaCode: 312,
         confirmPurchase: true, requestId: "b93511dc-3a3d-4acf-8cb0-a6717a41693f"
       };
       const response = await fetch(`http://127.0.0.1:${port}/api/users/quick-onboard`, {
@@ -123,7 +123,7 @@ describe("dedicated phone onboarding", () => {
       const response = await actualFetch(`http://127.0.0.1:${port}/api/users/quick-onboard`, {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
           id: "managed-user", name: "Managed User", workspaceRoot: workspace, allowedCallers: ["+13125550101"], pin: "2468",
-          notifyChannel: "none", notifyTo: "", model: "gpt-5.4-nano", areaCode: 312, confirmPurchase: true,
+          notifyChannel: "none", notifyTo: "", model: "gpt-5.6-terra", areaCode: 312, confirmPurchase: true,
           enrollmentCode: "one-time-invite", requestId: "36b1cd54-fd43-4bf3-98a1-b46c7f1d3da1"
         })
       });
@@ -162,7 +162,7 @@ describe("dedicated phone onboarding", () => {
       const response = await actualFetch(`http://127.0.0.1:${port}/api/users/quick-onboard`, {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
           id: "owner", name: "Owner", workspaceRoot: workspace, allowedCallers: ["+13125550101"], pin: "2468",
-          notifyChannel: "sms", notifyTo: "+13125550101", model: "gpt-5.4-nano", areaCode: 312,
+          notifyChannel: "sms", notifyTo: "+13125550101", model: "gpt-5.6-terra", areaCode: 312,
           confirmPurchase: true, enrollmentCode: "", requestId: randomUUID()
         })
       });

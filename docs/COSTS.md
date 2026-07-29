@@ -1,18 +1,18 @@
 # Cost model
 
-Research date: July 14, 2026. USD, US local numbers, excluding taxes, regulatory fees, carrier surcharges, and human maintenance.
+Research updated: July 29, 2026. USD, US local numbers, excluding taxes, regulatory fees, carrier surcharges, and human maintenance.
 
 ## Customer price and margin guardrails
 
 DialDo Personal is **free through August 15, 2026**, then **$9.99/month per account, one active Mac, and one dedicated number**. No card is required during the launch period; customers can optionally add one early, with billing beginning after the free cutoff. The included fair-use limits are 60 call minutes, 1,000 managed AI requests, and 50 SMS/MMS notifications per calendar month.
 
-At Stripe's standard US online-card rate of 2.9% + $0.30, a successful $9.99 domestic-card charge has an estimated $0.59 processing fee. Under the Nano-only floor below, estimated service cost is roughly $2.04/user/month, leaving about $7.36 gross contribution before refunds, taxes, disputes, support, maintenance, and usage above the assumptions. Mini visual work, cloud speech, SMS, and hosted search can raise cost materially, so the plan uses measured fair-use limits rather than an unlimited promise.
+At Stripe's standard US online-card rate of 2.9% + $0.30, a successful $9.99 domestic-card charge has an estimated $0.59 processing fee. Under the Terra reasoning and local-speech floor below, estimated service cost is roughly $3.42/user/month, leaving about $5.98 gross contribution before refunds, taxes, disputes, support, maintenance, and usage above the assumptions. Cloud speech, screenshot-heavy control, SMS, and hosted search can raise cost materially, so the plan uses measured fair-use limits rather than an unlimited promise.
 
 | Paying users | Subscription revenue | Approx. Stripe fees | Low-cost service estimate | Approx. gross contribution* |
 |---:|---:|---:|---:|---:|
-| 1 | $9.99 | $0.59 | $2.04 | $7.36 |
-| 10 | $99.90 | $5.90 | $20.40 | $73.60 |
-| 100 | $999.00 | $58.97 | $204.00 | $736.03 |
+| 1 | $9.99 | $0.59 | $3.42 | $5.98 |
+| 10 | $99.90 | $5.90 | $34.20 | $59.80 |
+| 100 | $999.00 | $58.97 | $342.00 | $598.03 |
 
 \*Before taxes, refunds, disputes, support, maintenance, Railway overages, and unusual high-cost automation.
 
@@ -32,10 +32,10 @@ At Stripe's standard US online-card rate of 2.9% + $0.30, a successful $9.99 dom
 | Twilio US local number | $1.15/month | $1.15 |
 | Inbound voice | $0.0085/minute × 60 | $0.51 |
 | Bidirectional Media Streams | $0.0044/minute × 60 | $0.26 |
-| GPT-5.4 Nano floor | $0.20/M input + $1.25/M output | $0.12 |
+| GPT-5.6 Terra | $2.50/M input + $15.00/M output | $1.50 |
 | Local whisper.cpp + Piper | Open source/local compute | $0.00 API |
 | SQLite, Google APIs, local Chrome, Cloudflare Tunnel | Free tiers/local | $0.00 |
-| **Total** | | **about $2.04/user/month before Mini visual work or cloud speech** |
+| **Total** | | **about $3.42/user/month before cloud speech or unusually heavy visual work** |
 
 ## OpenAI API cost by itself
 
@@ -43,20 +43,21 @@ The agent makes one Responses API call to define the goal and first action, then
 
 | Model | Input / output per 1M tokens | Per request | 1 user | 10 users | 100 users |
 |---|---:|---:|---:|---:|---:|
-| **GPT-5.4 Nano (quick default)** | **$0.20 / $1.25** | **$0.0012** | **$0.12** | **$1.23** | **$12.25** |
-| GPT-5.4 Mini (complex/visual/recovery) | $0.75 / $4.50 | $0.0045 | $0.45 | $4.50 | $45.00 |
+| **GPT-5.6 Terra (recommended default)** | **$2.50 / $15.00** | **$0.0150** | **$1.50** | **$15.00** | **$150.00** |
+| GPT-5.6 Luna (economy option) | $1.00 / $6.00 | $0.0060 | $0.60 | $6.00 | $60.00 |
+| GPT-5.6 Sol (not selected) | $5.00 / $30.00 | $0.0300 | $3.00 | $30.00 | $300.00 |
 
-These are reasoning/tool-routing costs only. Local whisper.cpp and Piper add no OpenAI API charge. The hybrid configuration uses the stronger `gpt-4o-transcribe` for full commands and the cheaper `gpt-4o-mini-transcribe` only for short PIN and confirmation turns. TTS-1 is billed separately. Actual speech cost varies with captured speech, output length, retries, and current provider pricing; use OpenAI's usage dashboard rather than treating the estimates below as an invoice.
+These are reasoning/tool-routing costs only. DialDo uses Terra with low reasoning for latency-sensitive live planning and visual actions, medium only for recovery after a failure, and none for the independent visual completion check. Luna remains available for straightforward, lower-cost usage. Local whisper.cpp and Piper add no OpenAI API charge. The cloud configuration uses the stronger `gpt-4o-transcribe` for full commands, PINs, and confirmations so a missed “yes” does not create repeated approval loops. TTS-1 is billed separately. Actual speech cost varies with captured speech, output length, retries, and current provider pricing; use OpenAI's usage dashboard rather than treating the estimates below as an invoice.
 
-Current web research adds the provider's web-search tool charge plus model tokens. Screenshot-guided UI fallback uses GPT-5.4 Mini image input at high detail for each coordinate-selection step and a low-detail independent verification pass before claiming success, so it can cost materially more than semantic actions and has no honest fixed per-task estimate without the screenshot dimensions and step count. The implementation caps it at 12 visual steps, resizes screenshots to 1152 pixels, and uses it only when semantic tools cannot do the job. Review actual API usage before enabling it broadly.
+Current web research adds the provider's web-search tool charge plus model tokens. Screenshot-guided UI fallback uses GPT-5.6 Terra image input at high detail for each coordinate-selection step and a low-detail independent verification pass before claiming success, so it can cost materially more than semantic actions and has no honest fixed per-task estimate without the screenshot dimensions and step count. The implementation caps it at 12 visual steps, resizes screenshots to 1152 pixels, and uses it only when semantic tools cannot do the job. Review actual API usage before enabling it broadly.
 
-Cloud OpenAI accuracy-first transcription and TTS raise the Nano-floor practical total to roughly $2.49–$2.99/user/month depending on how much the caller and agent talk. Mini visual work is additional. Twilio ConversationRelay replaces the custom speech pipeline but adds $0.07/minute and exceeds the subscription price at the stated 60-minute workload.
+Cloud OpenAI accuracy-first transcription and TTS raise the Terra-floor practical total to roughly $3.87–$4.37/user/month depending on how much the caller and agent talk. Screenshot-heavy visual work is additional. Twilio ConversationRelay replaces the custom speech pipeline but adds $0.07/minute and exceeds the subscription price at the stated 60-minute workload.
 
 | Users | Local speech | Cloud speech estimate | ConversationRelay |
 |---:|---:|---:|---:|
-| 1 | $2.04 | $2.49–$2.99 | >$6 |
-| 10 | $20.40 | $24.90–$29.90 | >$60 |
-| 100 | $204 | $249–$299 | >$600 |
+| 1 | $3.42 | $3.87–$4.37 | >$7 |
+| 10 | $34.20 | $38.70–$43.70 | >$70 |
+| 100 | $342 | $387–$437 | >$700 |
 
 The earlier SignalWire floor of about $1.20/user is a carrier-cost comparison, not the selected end-to-end path: its published number and inbound rates are lower, but its documented cXML stream path does not establish the same drop-in bidirectional audio contract used by this MVP. Add a tested SignalWire Realtime adapter before relying on that figure.
 
@@ -72,7 +73,7 @@ The earlier SignalWire floor of about $1.20/user is a carrier-cost comparison, n
 
 - Default to email notifications; US application-to-person SMS may require registration and carrier fees.
 - Keep call recording disabled. This project stores transcripts, not audio.
-- Use GPT-5.4 Nano for quick plans and GPT-5.4 Mini only for chained, visual, or recovery work.
+- Use GPT-5.6 Terra at low reasoning for live planning, medium only for recovery, and none for visual verification.
 - Cap tool output and transcript context, and use local speech on machines that can sustain it.
 - Set provider spend alerts and maximum call duration in the provider console.
 

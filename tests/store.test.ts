@@ -33,7 +33,7 @@ describe("SQLite task store", () => {
     dir = await mkdtemp(path.join(os.tmpdir(), "dialdo-clear-test-"));
     const store = new TaskStore(dir); await store.load();
     const now = new Date().toISOString();
-    store.putUser({ id: "owner", name: "Owner", workspaceRoot: dir, allowedCallers: ["+1"], pinHash: "hash", notifyChannel: "none", model: "gpt-5.4-nano", enabled: true, createdAt: now });
+    store.putUser({ id: "owner", name: "Owner", workspaceRoot: dir, allowedCallers: ["+1"], pinHash: "hash", notifyChannel: "none", model: "gpt-5.6-terra", enabled: true, createdAt: now });
     await store.put({ id: "one", callSid: "c1", caller: "+1", createdAt: now, updatedAt: now, status: "completed", title: "one", transcript: [] });
     await store.put({ id: "two", callSid: "c2", caller: "+1", createdAt: now, updatedAt: now, status: "completed", title: "two", transcript: [] });
     expect(store.deleteTask("one")).toBe(true);
@@ -49,7 +49,7 @@ describe("SQLite task store", () => {
     store.putUser({
       id: "alice", name: "Alice", phoneNumber: "+13125550100", workspaceRoot: dir,
       allowedCallers: ["+13125550101"], pinHash: "hash", notifyChannel: "none",
-      model: "gpt-5.4-nano", enabled: true, createdAt: new Date().toISOString()
+      model: "gpt-5.6-terra", enabled: true, createdAt: new Date().toISOString()
     });
     expect(store.getUserByPhone("+13125550100")?.id).toBe("alice");
     expect(store.getUserByPhone("+13125550999")).toBeUndefined();

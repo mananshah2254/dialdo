@@ -30,11 +30,18 @@ describe("macOS desktop distribution", () => {
 
   it("converts a configured legacy environment into encrypted desktop settings", () => {
     const settings = desktopSettingsFromEnvironment({
-      OPENAI_API_KEY: "legacy-openai", OPENAI_MODEL: "gpt-5.4-mini", PHONE_MODE: "twilio-media",
+      OPENAI_API_KEY: "legacy-openai", OPENAI_MODEL: "gpt-5.6-terra", PHONE_MODE: "twilio-media",
       TWILIO_ACCOUNT_SID: `AC${"b".repeat(32)}`, TWILIO_AUTH_TOKEN: "legacy-twilio",
       PUBLIC_BASE_URL: "https://voice.example.com", DASHBOARD_TOKEN: "legacy-dashboard"
     });
-    expect(settings).toMatchObject({ onboardingComplete: true, openaiApiKey: "legacy-openai", openaiModel: "gpt-5.4-mini", twilioAuthToken: "legacy-twilio", dashboardToken: "legacy-dashboard" });
+    expect(settings).toMatchObject({ onboardingComplete: true, openaiApiKey: "legacy-openai", openaiModel: "gpt-5.6-terra", twilioAuthToken: "legacy-twilio", dashboardToken: "legacy-dashboard" });
+  });
+
+  it("migrates a pre-0.2.6 model selection to the new Terra default", () => {
+    const settings = desktopSettingsFromEnvironment({ OPENAI_MODEL: "gpt-5.4-nano" });
+    expect(settings.openaiModel).toBe("gpt-5.6-terra");
+    expect(settings.openaiComputerModel).toBe("gpt-5.6-terra");
+    expect(settings.openaiRecoveryModel).toBe("gpt-5.6-terra");
   });
 
   it("provides loopback-only guided settings and folder chooser endpoints", async () => {
@@ -62,7 +69,7 @@ describe("macOS desktop distribution", () => {
       await fetch(`http://127.0.0.1:${port}/api/desktop/update/download`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }); expect(updateDownloads).toBe(1);
       await fetch(`http://127.0.0.1:${port}/api/desktop/update/install`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
       await new Promise((resolve) => setTimeout(resolve, 250)); expect(updateInstalls).toBe(1);
-      const response = await fetch(`http://127.0.0.1:${port}/api/desktop/settings`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ onboardingComplete: true, openaiApiKey: "sk-test", openaiModel: "gpt-5.4-nano", twilioAccountSid: "", twilioAuthToken: "", publicBaseUrl: "", cloudflareTunnelToken: "", phoneMode: "browser", speechProvider: "openai", googleClientId: "", googleClientSecret: "", launchAtLogin: true }) });
+      const response = await fetch(`http://127.0.0.1:${port}/api/desktop/settings`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ onboardingComplete: true, openaiApiKey: "sk-test", openaiModel: "gpt-5.6-terra", twilioAccountSid: "", twilioAuthToken: "", publicBaseUrl: "", cloudflareTunnelToken: "", phoneMode: "browser", speechProvider: "openai", googleClientId: "", googleClientSecret: "", launchAtLogin: true }) });
       expect(response.ok).toBe(true); expect(saved).toMatchObject({ onboardingComplete: true, phoneMode: "browser" }); expect(launchAtLogin).toBe(true);
     } finally { await new Promise<void>((resolve) => createdApp.server.close(() => resolve())); createdApp.store.close(); }
   });

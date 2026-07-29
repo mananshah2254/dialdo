@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { app, BrowserWindow, Menu, Tray, desktopCapturer, dialog, nativeImage, nativeTheme, safeStorage, shell, systemPreferences } from "electron";
 import { parse as parseEnvironment } from "dotenv";
 import { defaultDesktopSettings, desktopEnvironment, desktopSettingsFromEnvironment, publicDesktopSettings, type DesktopSettings } from "./desktop-config.js";
+import { COMPUTER_MODEL, DEFAULT_USER_MODEL, isUserModel, RECOVERY_MODEL } from "./models.js";
 import { createElectronUpdateClient, DesktopUpdater } from "./desktop-updater.js";
 import type { DesktopRuntime } from "./server.js";
 
@@ -101,9 +102,9 @@ async function loadSettings() {
     const encrypted = await readFile(settingsFile());
     if (!safeStorage.isEncryptionAvailable()) throw new Error("macOS secure storage is unavailable.");
     const loaded = { ...defaultDesktopSettings, ...JSON.parse(safeStorage.decryptString(encrypted)) } as DesktopSettings;
-    if (!["gpt-5.4-nano", "gpt-5.4-mini"].includes(loaded.openaiModel)) loaded.openaiModel = "gpt-5.4-nano";
-    loaded.openaiComputerModel = "gpt-5.4-mini";
-    loaded.openaiRecoveryModel = "gpt-5.4-mini";
+    if (!isUserModel(loaded.openaiModel)) loaded.openaiModel = DEFAULT_USER_MODEL;
+    loaded.openaiComputerModel = COMPUTER_MODEL;
+    loaded.openaiRecoveryModel = RECOVERY_MODEL;
     loaded.installationId ||= randomUUID(); loaded.deviceToken ||= randomBytes(32).toString("hex");
     return loaded;
   } catch (error) {

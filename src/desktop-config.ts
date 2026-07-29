@@ -1,12 +1,14 @@
+import { COMPUTER_MODEL, DEFAULT_USER_MODEL, isUserModel, RECOVERY_MODEL, type UserModel } from "./models.js";
+
 export type DesktopSettings = {
   onboardingComplete: boolean;
   installationId?: string;
   deviceToken?: string;
   controlPlaneUrl?: string;
   openaiApiKey?: string;
-  openaiModel: "gpt-5.4-nano" | "gpt-5.4-mini";
-  openaiComputerModel: "gpt-5.4-mini";
-  openaiRecoveryModel: "gpt-5.4-mini";
+  openaiModel: UserModel;
+  openaiComputerModel: typeof COMPUTER_MODEL;
+  openaiRecoveryModel: typeof RECOVERY_MODEL;
   twilioAccountSid?: string;
   twilioAuthToken?: string;
   twilioWebhookAuthToken?: string;
@@ -22,16 +24,15 @@ export type DesktopSettings = {
 export const defaultDesktopSettings: DesktopSettings = {
   onboardingComplete: false,
   controlPlaneUrl: "https://voice.gitpixelpush.com",
-  openaiModel: "gpt-5.4-nano",
-  openaiComputerModel: "gpt-5.4-mini",
-  openaiRecoveryModel: "gpt-5.4-mini",
+  openaiModel: DEFAULT_USER_MODEL,
+  openaiComputerModel: COMPUTER_MODEL,
+  openaiRecoveryModel: RECOVERY_MODEL,
   phoneMode: "managed",
   speechProvider: "openai"
 };
 
 export function desktopSettingsFromEnvironment(environment: NodeJS.ProcessEnv, initial: DesktopSettings = defaultDesktopSettings): DesktopSettings {
-  const model = ["gpt-5.4-nano", "gpt-5.4-mini"].includes(environment.OPENAI_MODEL ?? "")
-    ? environment.OPENAI_MODEL as DesktopSettings["openaiModel"] : initial.openaiModel;
+  const model = isUserModel(environment.OPENAI_MODEL ?? "") ? environment.OPENAI_MODEL as UserModel : initial.openaiModel;
   const phoneMode = ["managed", "twilio-media", "twilio-relay", "browser"].includes(environment.PHONE_MODE ?? "")
     ? environment.PHONE_MODE as DesktopSettings["phoneMode"] : initial.phoneMode;
   const speechProvider = ["openai", "local"].includes(environment.SPEECH_PROVIDER ?? "")

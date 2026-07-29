@@ -2,6 +2,7 @@ import type { AppConfig } from "./config.js";
 import type { AgentDecision, CriterionProgress, GoalPlan, PlannerContext, TaskRecord, ToolDefinition, ToolResult } from "./types.js";
 import type { ToolRegistry } from "./plugins/registry.js";
 import { hasOpenAI, openAIEndpoint, openAIHeaders, responseText } from "./openai.js";
+import { reasoningRequest } from "./models.js";
 
 const SYSTEM = `You are DialDo, a goal-directed, warm, highly concise voice agent controlling the caller's local Mac.
 Infer the outcome the caller actually wants, not a brittle transcription of their suggested clicks. Preserve explicit targets, constraints, recipients, dates, quantities, and safety boundaries.
@@ -206,9 +207,10 @@ export class AgentBrain {
     const selectedTools = selectRelevantTools(allTools, routingText, plannerContext?.executionLedger.map((entry) => entry.name));
     const availableToolNames = selectedTools.map((tool) => tool.name);
     const selectedModel = model ?? this.config.openai.model;
+    const reasoningPhase = initialPlanning ? "plan" : toolResult && !toolResult.ok ? "recovery" : "advance";
     const body = {
       model: selectedModel,
-      ...(selectedModel.startsWith("gpt-5.4-") ? { reasoning: { effort: selectedModel.endsWith("-mini") ? "low" : "none" } } : {}),
+      ...reasoningRequest(selectedModel, reasoningPhase),
       instructions: SYSTEM,
       input: `Current local date and time: ${new Date().toString()}\n${transcript}\ncaller: ${utterance}${toolResult ? `\nTool result: ${compactResult}` : ""}${planningText}`,
       tools: [...(initialPlanning ? [goalTool(availableToolNames)] : advancingGoal ? [advanceGoalTool(availableToolNames, plannerContext?.goal.successCriteria ?? [])] : []), ...selectedTools.map((tool) => ({

@@ -25,7 +25,7 @@ async function setup(production = false) {
 describe("Orchestrator edge cases", () => {
   it("allows two PIN retries, locks the third, and always redacts the PIN", async () => {
     const { appConfig, store, tools, notifier } = await setup(true);
-    const user: UserProfile = { id: "owner", name: "Owner", phoneNumber: "+13125550100", workspaceRoot: os.tmpdir(), allowedCallers: ["+13125550101"], pinHash: hashPin("1234"), notifyChannel: "none", model: "gpt-5.4-nano", enabled: true, createdAt: new Date().toISOString() };
+    const user: UserProfile = { id: "owner", name: "Owner", phoneNumber: "+13125550100", workspaceRoot: os.tmpdir(), allowedCallers: ["+13125550101"], pinHash: hashPin("1234"), notifyChannel: "none", model: "gpt-5.6-terra", enabled: true, createdAt: new Date().toISOString() };
     store.putUser(user);
     const brain = { decide: async () => ({ speech: "unused", done: true }) } as unknown as AgentBrain;
     const orchestrator = new Orchestrator(appConfig, store, tools, new SecurityPolicy(appConfig), brain, notifier);

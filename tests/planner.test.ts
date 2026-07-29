@@ -6,6 +6,7 @@ import { config } from "../src/config.js";
 import { responseText } from "../src/openai.js";
 import { ToolRegistry } from "../src/plugins/registry.js";
 import { visualActionFingerprint } from "../src/plugins/visual-computer.js";
+import { reasoningEffort } from "../src/models.js";
 import type { TaskRecord } from "../src/types.js";
 import type { ToolDefinition } from "../src/types.js";
 
@@ -58,9 +59,16 @@ describe("planner loop safety", () => {
     expect(decision.toolCall?.name).toBe("visual_computer_task");
     expect(decision.toolCall?.arguments.startUrl).toBe("https://www.netflix.com/search?q=India's%20Got%20Talent");
   });
-  it("uses Mini for chained requests and Nano for quick requests", () => {
-    expect(initialPlanningModel("Open Chrome and then search Netflix and play the newest episode", "gpt-5.4-nano", config)).toBe("gpt-5.4-mini");
-    expect(initialPlanningModel("Open Chrome", "gpt-5.4-nano", config)).toBe("gpt-5.4-nano");
+  it("uses Terra for complex requests and preserves the economy model for quick requests", () => {
+    expect(initialPlanningModel("Open Chrome and then search Netflix and play the newest episode", "gpt-5.6-luna", config)).toBe("gpt-5.6-terra");
+    expect(initialPlanningModel("Open Chrome", "gpt-5.6-luna", config)).toBe("gpt-5.6-luna");
+    expect(initialPlanningModel("Open Chrome", "gpt-5.6-terra", config)).toBe("gpt-5.6-terra");
+  });
+  it("uses low reasoning on live tasks and medium only for recovery", () => {
+    expect(reasoningEffort("gpt-5.6-terra", "plan")).toBe("low");
+    expect(reasoningEffort("gpt-5.6-terra", "advance")).toBe("low");
+    expect(reasoningEffort("gpt-5.6-terra", "recovery")).toBe("medium");
+    expect(reasoningEffort("gpt-5.6-terra", "verify")).toBe("none");
   });
   it("treats reworded YouTube searches as the same action", () => {
     const first = actionFingerprint({ name: "web_search", input: { service: "youtube", query: "YouTube football streams live" } });

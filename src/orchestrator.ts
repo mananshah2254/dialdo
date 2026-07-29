@@ -11,6 +11,7 @@ import type { AgentDecision, CriterionProgress, ExecutionRecord, GoalPlan, Plann
 import type { UserProfile } from "./types.js";
 import { addUsage } from "./cost.js";
 import { compactResultEvidence, completionAudit, effectsForToolResult, requiredOutcomesForRequest } from "./completion.js";
+import { isUserModel } from "./models.js";
 
 type ExecutedAction = { name: string; input: Record<string, unknown> };
 type ProgressCallback = (speech: string) => Promise<void>;
@@ -121,11 +122,11 @@ function recoveryModel(model: string, config: AppConfig, recoveryNeeded: boolean
 }
 
 export function initialPlanningModel(utterance: string, model: string, config: AppConfig) {
-  const effective = ["gpt-5.4-nano", "gpt-5.4-mini"].includes(model) ? model : config.openai.model;
+  const effective = isUserModel(model) ? model : config.openai.model;
   const actionVerbs = utterance.match(/\b(open|find|search|read|summarize|create|save|write|send|email|message|schedule|download|upload|play|close|clear|lock|check|run|launch|move|copy|rename)\b/gi) ?? [];
   const chained = actionVerbs.length >= 2 && /\b(and|then|after|before|if|otherwise|else|also|with|from|to)\b/i.test(utterance);
   const complex = chained || /\b(attach|workflow|research|compare|summarize|latest episode|progress bar|if not|otherwise)\b/i.test(utterance);
-  if (!complex || effective.endsWith("-mini")) return effective;
+  if (!complex || effective === config.openai.computerModel) return effective;
   return config.openai.computerModel;
 }
 

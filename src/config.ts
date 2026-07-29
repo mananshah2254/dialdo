@@ -1,6 +1,7 @@
 import "dotenv/config";
 import path from "node:path";
 import { z } from "zod";
+import { COMPUTER_MODEL, DEFAULT_USER_MODEL, RECOVERY_MODEL } from "./models.js";
 
 const optionalUrl = z.preprocess((value) => value === "" ? undefined : value, z.string().url().optional());
 
@@ -24,12 +25,12 @@ const schema = z.object({
   DEVICE_ID: z.string().uuid().optional(),
   DEVICE_TOKEN: z.string().min(32).optional(),
   OPENAI_API_KEY: z.string().optional(),
-  OPENAI_MODEL: z.string().default("gpt-5.4-nano"),
-  OPENAI_COMPUTER_MODEL: z.string().default("gpt-5.4-mini"),
-  OPENAI_RECOVERY_MODEL: z.string().default("gpt-5.4-mini"),
+  OPENAI_MODEL: z.string().default(DEFAULT_USER_MODEL),
+  OPENAI_COMPUTER_MODEL: z.string().default(COMPUTER_MODEL),
+  OPENAI_RECOVERY_MODEL: z.string().default(RECOVERY_MODEL),
   SPEECH_PROVIDER: z.enum(["openai", "local"]).default("openai"),
   OPENAI_TRANSCRIBE_MODEL: z.string().default("gpt-4o-transcribe"),
-  OPENAI_FAST_TRANSCRIBE_MODEL: z.string().default("gpt-4o-mini-transcribe"),
+  OPENAI_FAST_TRANSCRIBE_MODEL: z.string().default("gpt-4o-transcribe"),
   OPENAI_TTS_MODEL: z.string().default("tts-1"),
   OPENAI_TTS_VOICE: z.string().default("alloy"),
   LOCAL_WHISPER_COMMAND: z.string().optional(),

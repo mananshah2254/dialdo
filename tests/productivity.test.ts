@@ -16,7 +16,7 @@ afterEach(async () => { vi.unstubAllGlobals(); await Promise.all(created.splice(
 
 async function fixture() {
   const root = await mkdtemp(path.join(os.tmpdir(), "dialdo-tools-")); created.push(root);
-  const context: ToolContext = { caller: "+13125550101", taskId: "test", userId: "test", workspaceRoot: root, model: "gpt-5.4-nano" };
+  const context: ToolContext = { caller: "+13125550101", taskId: "test", userId: "test", workspaceRoot: root, model: "gpt-5.6-terra" };
   return { root, context, tools: createRegistry({ ...config, workspaceRoot: root }) };
 }
 

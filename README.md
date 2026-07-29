@@ -12,9 +12,9 @@ Examples:
 - “Open YouTube, search for a football stream, and play one result.”
 - “Find the Q3 presentation and email it to me.”
 
-> **Project status:** DialDo 0.2.5 is a controlled beta for Apple Silicon Macs running macOS 12 or later. Public releases are signed with DialDo's Apple Developer ID and notarized by Apple.
+> **Project status:** DialDo 0.2.6 is a controlled beta for Apple Silicon Macs running macOS 12 or later. Public releases are signed with DialDo's Apple Developer ID and notarized by Apple.
 
-[Website](https://dialdo.com) · [Download DialDo 0.2.5](https://github.com/mananshah2254/dialdo-downloads/releases/download/v0.2.5/DialDo-0.2.5.dmg) · [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Costs](docs/COSTS.md)
+[Website](https://dialdo.com) · [Download DialDo 0.2.6](https://github.com/mananshah2254/dialdo-downloads/releases/download/v0.2.6/DialDo-0.2.6.dmg) · [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Costs](docs/COSTS.md)
 
 ## How it works
 
@@ -57,7 +57,7 @@ The important idea is that **the public phone service and the private computer a
 1. **Routing:** Twilio sends the called number to the DialDo gateway.
 2. **Device lookup:** The gateway maps that personal number to one approved DialDo account and Mac.
 3. **Authentication:** DialDo checks the caller’s exact phone number and spoken PIN.
-4. **Transcription:** OpenAI converts the caller’s speech into text. Full commands use the more accurate transcription model; short PIN and confirmation replies use a faster model.
+4. **Transcription:** OpenAI converts the caller’s speech into text. Full commands, PINs, and confirmations use the accuracy-first transcription model.
 5. **Understanding:** The agent turns the request into an objective, ordered steps, and clear success conditions.
 6. **One confirmation:** Before the first side effect, DialDo briefly describes the complete task and asks for one confirmation. Approved steps in that same task do not ask repeatedly.
 7. **Local execution:** Plugins search files, read PDFs, create documents, control apps, use Chrome, send messages, or call connected services.
@@ -104,7 +104,7 @@ DialDo prefers direct tools such as “find a file,” “extract a PDF,” or �
 
 ### Different AI models for different jobs
 
-The strongest speech model is used where accuracy matters most: understanding what the caller said. A lower-cost model handles simple planning, while a stronger model is reserved for complex, visual, or recovery tasks. This keeps the normal call inexpensive without removing the ability to solve harder requests.
+The accuracy-first speech model handles commands, PINs, and confirmations. GPT-5.6 Terra is the recommended task model: low reasoning keeps normal calls responsive, while medium reasoning is reserved for recovery after a failed step. GPT-5.6 Luna remains available as an economy option and chained tasks automatically escalate to Terra.
 
 ### Plugin architecture
 
@@ -138,7 +138,7 @@ The orchestrator applies confirmation, limits, logging, and completion checks ar
 
 ## Install the beta
 
-1. Download [DialDo-0.2.5.dmg](https://github.com/mananshah2254/dialdo-downloads/releases/download/v0.2.5/DialDo-0.2.5.dmg).
+1. Download [DialDo-0.2.6.dmg](https://github.com/mananshah2254/dialdo-downloads/releases/download/v0.2.6/DialDo-0.2.6.dmg).
 2. Open the DMG and drag **DialDo** into **Applications**.
 3. Open DialDo and continue with Google.
 4. Enter the private invitation access code.
@@ -318,7 +318,7 @@ Third-party plugins run as trusted local code. Review them before installation.
 - **Google verification:** Public Gmail access may require Google OAuth verification, a verified domain, and accurate privacy disclosures.
 - **Phone regulations:** Number availability, identity checks, emergency-address rules, taxes, and messaging registration vary by country.
 - **Operating cost:** Dedicated numbers, call minutes, speech, AI, SMS, hosting, card processing, and support are ongoing costs.
-- **Mac distribution:** The current beta is not Developer ID signed/notarized. Complete Apple signing and notarization before a frictionless public launch.
+- **Mac distribution:** Public builds are Developer ID signed and notarized, but each new release must still pass the documented signature, notarization, and Gatekeeper checks before publication.
 - **Scaling:** The beta gateway is one stateful instance. Production scale requires a shared database, shared device presence, abuse controls, account deletion/export, monitoring, backups, and incident procedures.
 
 ## Testing and release checklist
