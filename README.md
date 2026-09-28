@@ -14,7 +14,7 @@ Examples:
 
 > **Project status:** This working tree prepares public paid signup: Google sign-in, $9.99/month, no invitation code and no free trial. The linked 0.2.6 installer predates this change; a gateway deployment and new signed/notarized desktop release are required. See [model research](docs/MODEL_RESEARCH.md) and [rollout checks](docs/PUBLIC_PAID_ROLLOUT.md).
 
-[Website](https://dialdo.com) · [Download DialDo 0.2.6](https://github.com/mananshah2254/dialdo-downloads/releases/download/v0.2.6/DialDo-0.2.6.dmg) · [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Costs](docs/COSTS.md)
+[Website](https://dialdo.com) · [Download the latest DialDo for Mac](https://github.com/mananshah2254/dialdo-downloads/releases/latest/download/DialDo-for-Mac.dmg) · [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Costs](docs/COSTS.md)
 
 ## How it works
 
@@ -138,7 +138,7 @@ The orchestrator applies confirmation, limits, logging, and completion checks ar
 
 ## Installation flow (public-paid release)
 
-1. Download [DialDo-0.2.6.dmg](https://github.com/mananshah2254/dialdo-downloads/releases/download/v0.2.6/DialDo-0.2.6.dmg).
+1. Download [DialDo-for-Mac.dmg](https://github.com/mananshah2254/dialdo-downloads/releases/latest/download/DialDo-for-Mac.dmg).
 2. Open the DMG and drag **DialDo** into **Applications**.
 3. Open DialDo and continue with Google.
 4. Subscribe through Stripe for $9.99/month, or restore your existing paid subscription by signing into the same Google account.

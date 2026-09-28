@@ -8,13 +8,13 @@ The Mac app is the recommended installation for end users. Computer control must
 
 ## Install
 
-DialDo has separate installers for Apple Silicon and Intel Macs running macOS 12 or newer. Use the matching installer; the architecture-specific Apple Silicon build avoids macOS warnings about Intel helper components.
+The public installer supports Apple Silicon Macs running macOS 12 or newer. The architecture-specific build avoids macOS warnings about Intel helper components.
 
-1. On an Apple Silicon Mac, open `DialDo-0.2.0-arm64.dmg`; on an older Intel Mac, open `DialDo-0.2.0-x64.dmg`. Drag DialDo to Applications.
+1. Download the latest `DialDo-<version>.dmg` from the public release page. Open it and drag DialDo to Applications.
 2. For an unsigned development build, Control-click DialDo in Finder, choose **Open**, then confirm. Do not instruct users to disable Gatekeeper globally.
-3. Complete the guided activation: sign in with Google, enter the private DialDo invitation code, enter the phone number allowed to call, and choose a 4–12 digit voice PIN. DialDo requests only `openid`, email, and profile during account creation; Gmail, Calendar, and Drive remain separate optional integrations. The app derives the preferred area code, uses the Mac owner's home folder, enables SMS completion notifications and launch at login, pairs the Mac, and safely reuses or purchases one dedicated number. Twilio, OpenAI, Cloudflare, service-address, model, workspace, and notification fields are not shown to the installer.
+3. Complete guided activation: sign in with Google, subscribe to DialDo Personal for $9.99/month, wait for payment verification, then enter the phone number allowed to call and choose a 4–12 digit voice PIN. DialDo requests only `openid`, email, and profile during account creation; Gmail, Calendar, and Drive remain separate optional integrations. Once the gateway verifies an active subscription, the app derives the preferred area code, uses the Mac owner's home folder, enables SMS completion notifications and launch at login, pairs the Mac, and safely reuses or purchases one dedicated number. Twilio, OpenAI, Cloudflare, service-address, model, workspace, and notification fields are not shown to the installer.
    - The Google account owns the DialDo subscription and personal number. Reinstalling on a replacement Mac with the same account moves that number and entitlement to the replacement and disables the previous Mac session. DialDo Personal includes one active Mac and one number per account.
-   - The invitation code is verified by the gateway after Google sign-in and is never stored on the Mac. Approval follows that Google account across reinstalls. Five incorrect attempts in one minute temporarily lock further attempts.
+   - The gateway checks the Google account's active paid subscription immediately before assigning or purchasing a Twilio number. Unpaid or expired subscriptions cannot claim a number.
    - During activation, macOS may ask for the Mac login password so DialDo can protect its random installation credential in Keychain. Enter the normal Mac login password and choose **Always Allow**. Onboarding writes the protected settings once, so a stable signed release should require only this one approval.
    - Ad-hoc development builds do not have a stable Apple signing identity. macOS can therefore ask again after each rebuild because it cannot prove the replacement app is the same publisher. This cannot be bypassed securely in application code; Developer ID signing and notarization are the production fix.
 4. In **System Settings → Privacy & Security**, grant DialDo only the permissions needed for the enabled tools:
@@ -27,9 +27,9 @@ DialDo has separate installers for Apple Silicon and Intel Macs running macOS 12
 
 The Mac must be powered on, awake, connected to the internet, and logged into the correct macOS user. A locked screen permits some file and background actions but blocks many visual tasks. FileVault prevents all execution until the Mac has been unlocked after a restart.
 
-## Onboard another user
+## Advanced local profile setup
 
-Open **Users & numbers → Onboard user**. The local administrator supplies the person's name, exact approved calling number, spoken PIN, workspace on this Mac, preferred US area code, model, and notification destination. One final action then:
+The public managed plan provides one active Mac and one personal number per Google account. The **Users & numbers → Onboard user** form is for advanced self-hosted installations with the owner's own Twilio credentials; it does not add a second number to a paid managed account. The local administrator supplies the person's name, exact approved calling number, spoken PIN, workspace on this Mac, preferred US area code, model, and notification destination. One final action then:
 
 1. checks the shared Twilio account for an unused voice-capable number in that area code;
 2. reuses it when possible, avoiding another purchase;
@@ -79,7 +79,7 @@ For public distribution, use an Apple Developer Program account and a **Develope
 Before release, verify the artifact:
 
 ```bash
-hdiutil verify release/DialDo-0.2.0-arm64.dmg
+hdiutil verify release/DialDo-<version>.dmg
 codesign --verify --deep --strict --verbose=2 release/mac-arm64/DialDo.app
 spctl --assess --type execute --verbose=2 release/mac-arm64/DialDo.app
 ```
