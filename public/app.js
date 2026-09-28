@@ -10,7 +10,32 @@ let setupProvisionedNumber = "";
 let activeToolFilter = "popular";
 let needsSetupRestart = false;
 let managedSettingsSaved = false;
+let billingCheckoutUrl = "";
+let billingCheckoutAccountId = "";
+let billingCheckoutExpiresAt = 0;
+let billingPollingUntil = 0;
+let billingRefreshInFlight = false;
+let billingActionInFlight = false;
+let onboardingActionInFlight = false;
 const $ = (selector) => document.querySelector(selector);
+
+function paidSubscriptionReady() {
+  // A checkout redirect or an old launch/trial allowance is not proof of payment.
+  return state.billing?.allowed === true && state.billing?.state === "active";
+}
+
+function monthlySubscriptionPrice() {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency", currency: String(state.billing?.currency || "usd").toUpperCase(),
+    minimumFractionDigits: 2, maximumFractionDigits: 2
+  }).format(Number(state.billing?.monthlyPriceCents || 999) / 100);
+}
+
+function nextOnboardingStep() {
+  if (!state.account?.signedIn) return 0;
+  if (!paidSubscriptionReady()) return 1;
+  return state.users?.some((user) => user.phoneNumber) ? 3 : 2;
+}
 
 function escapeHtml(value = "") {
   return String(value).replace(/[&<>'"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[char]);
@@ -122,11 +147,12 @@ function render() {
   renderSetupSummary(users);
   renderBilling();
   renderUpdate();
+  if ($("#onboardingDialog")?.open && onboardingStep === 1) renderOnboardingBilling();
   if ($("#onboardingDialog")?.open && onboardingStep === 3) renderOnboardingPermissionState();
   const needsPermissionReview = state.desktop?.onboardingComplete && users.length > 0 && state.permissions?.accessibility === false;
   const needsAccount = state.desktop?.isDesktopApp && state.managed && !state.account?.signedIn;
-  const needsAccess = state.desktop?.isDesktopApp && state.managed && state.account?.signedIn && !state.account?.account?.accessApproved;
-  if (state.desktop?.isDesktopApp && (needsAccount || needsAccess || !state.desktop?.onboardingComplete || !users.length || needsPermissionReview) && !onboardingPrompted) {
+  const needsSubscription = state.desktop?.isDesktopApp && state.managed && state.account?.signedIn && !paidSubscriptionReady();
+  if (state.desktop?.isDesktopApp && (needsAccount || needsSubscription || !state.desktop?.onboardingComplete || !users.length || needsPermissionReview) && !onboardingPrompted) {
     onboardingPrompted = true; setTimeout(() => openOnboarding(), 250);
   }
 }
@@ -191,14 +217,18 @@ function renderSetupSummary(users) {
     $("#setupHeroTitle").textContent = "Sign in to your DialDo account";
     $("#setupHeroText").textContent = "Your Google account keeps your personal number and subscription connected across reinstalls.";
     $("#openOnboarding").textContent = "Continue with Google";
-  } else if (state.managed && !state.account?.account?.accessApproved) {
-    $("#setupHeroTitle").textContent = "Enter your DialDo access code";
-    $("#setupHeroText").textContent = "Your Google identity is verified. Enter the invitation code to activate this account.";
-    $("#openOnboarding").textContent = "Enter access code";
+  } else if (state.managed && !paidSubscriptionReady()) {
+    $("#setupHeroTitle").textContent = "Activate your DialDo subscription";
+    $("#setupHeroText").textContent = "Sign in, subscribe securely, and keep your personal number and payment linked to this account.";
+    $("#openOnboarding").textContent = "Review subscription";
   } else if (state.desktop?.onboardingComplete && user?.phoneNumber) {
     $("#setupHeroTitle").textContent = "This Mac is connected";
     $("#setupHeroText").textContent = "Your number, caller protection, and secure connection are configured.";
     $("#openOnboarding").textContent = "Review access";
+  } else {
+    $("#setupHeroTitle").textContent = "Finish connecting this Mac";
+    $("#setupHeroText").textContent = "Choose your allowed caller and voice PIN, then approve Mac permissions.";
+    $("#openOnboarding").textContent = "Continue setup";
   }
 }
 
@@ -207,28 +237,29 @@ function renderBilling() {
   const billing = state.billing;
   card.hidden = !(state.desktop?.isDesktopApp && state.managed && billing);
   if (!billing) return;
-  const labels = { launch_free: "FREE LAUNCH", trialing: "TRIAL ACTIVE", active: "ACTIVE", grace: "PAYMENT DUE", inactive: "ACTION REQUIRED", disabled: "BILLING DISABLED" };
+  const labels = { active: "ACTIVE", grace: "PAYMENT DUE", inactive: "ACTION REQUIRED" };
   $("#billingBadge").textContent = labels[billing.state] || "DIALDO PERSONAL";
-  $("#billingTitle").textContent = billing.state === "launch_free" ? "Free through August 15" : billing.state === "active" ? "DialDo Personal is active" : billing.state === "trialing" ? "Your free period is active" : billing.state === "grace" ? "Update your payment method" : billing.state === "inactive" ? "Reactivate DialDo" : "DialDo Personal";
-  const monthlyPrice = new Intl.NumberFormat("en-US", {
-    style: "currency", currency: String(billing.currency || "usd").toUpperCase(),
-    minimumFractionDigits: 2, maximumFractionDigits: 2
-  }).format(Number(billing.monthlyPriceCents || 999) / 100);
+  $("#billingTitle").textContent = paidSubscriptionReady() ? "DialDo Personal is active" : billing.hasSubscription ? "Your subscription needs attention" : "Activate DialDo Personal";
+  const monthlyPrice = monthlySubscriptionPrice();
   const price = $("#billingPrice");
   if (price) price.textContent = monthlyPrice;
   const accountEmail = state.account?.account?.email;
-  $("#billingMessage").textContent = `${billing.message || `Then ${monthlyPrice}/month for your personal number and Mac agent. Cancel anytime.`}${accountEmail ? ` Signed in as ${accountEmail}; payment stays with this account.` : ""}`;
+  const message = paidSubscriptionReady()
+    ? billing.cancelAtPeriodEnd ? "Your subscription is paid and active until the end of its current billing period. Renewal is canceled." : "Your paid subscription is active. Manage payment details or cancel below."
+    : `${monthlyPrice}/month for your personal number and Mac agent. Payment is required before activation; no free trial.`;
+  $("#billingMessage").textContent = `${message}${accountEmail ? ` Signed in as ${accountEmail}; payment stays with this account.` : ""}`;
   const limits = billing.limits || {}; const usage = billing.usage || {};
   $("#billingCallUsage").textContent = `${Math.ceil(Number(usage.callSeconds || 0) / 60)} / ${limits.callMinutes || 60} call min`;
-  $("#billingAiUsage").textContent = `${Number(usage.aiRequests || 0).toLocaleString()} / ${Number(limits.aiRequests || 1000).toLocaleString()} AI requests`;
+  const aiBudget = billing.aiBudget || {};
+  $("#billingAiUsage").textContent = `${Number(usage.aiRequests || 0).toLocaleString()} / ${Number(limits.aiRequests || 1000).toLocaleString()} AI requests · $${Number(aiBudget.spentUsd || usage.aiEstimatedUsd || 0).toFixed(2)} / $${Number(aiBudget.limitUsd || limits.aiUsd || 3).toFixed(2)}`;
   $("#billingSmsUsage").textContent = `${Number(usage.smsMessages || 0)} / ${limits.smsMessages || 50} messages`;
   if (!billing.configured) {
-    $("#billingMessage").textContent = "Free launch access is active. Payment setup is not open yet, and nothing will be charged until secure checkout is enabled.";
-    $("#billingAction").textContent = "Payments coming soon";
+    $("#billingMessage").textContent = "Secure billing is temporarily unavailable. Please try again later; no new subscription can be activated here until billing is restored.";
+    $("#billingAction").textContent = "Billing unavailable";
     $("#billingAction").disabled = true;
   } else {
-    $("#billingAction").disabled = false;
-    $("#billingAction").textContent = billing.hasSubscription || ["active", "trialing", "grace"].includes(billing.state) ? "Manage billing" : billing.state === "launch_free" ? "Add payment method" : `Subscribe for ${monthlyPrice}`;
+    $("#billingAction").disabled = billingActionInFlight;
+    $("#billingAction").textContent = billing.hasSubscription ? "Manage billing" : `Subscribe for ${monthlyPrice}/month`;
   }
 }
 
@@ -354,12 +385,15 @@ setInterval(() => {
 }, 2_500);
 
 $("#billingAction")?.addEventListener("click", async () => {
+  if (billingActionInFlight) return;
+  billingActionInFlight = true;
+  renderBilling();
   try {
-    if (!state.billing?.configured) return notify("Secure payment setup is coming soon.");
-    const managing = state.billing?.hasSubscription || ["active", "trialing", "grace"].includes(state.billing?.state);
-    const result = await api(managing ? "/api/billing/portal" : "/api/billing/checkout", { method: "POST", body: "{}" });
-    window.open(result.url, "_blank", "noopener");
+    if (!state.account?.signedIn) { openOnboarding(); return; }
+    await openSubscriptionCheckout();
+    if (!paidSubscriptionReady()) { openOnboarding(); setOnboardingStep(1); }
   } catch (error) { notify(error.message, true); }
+  finally { billingActionInFlight = false; renderBilling(); }
 });
 
 $("#googleConnect")?.addEventListener("click", async (event) => {
@@ -711,11 +745,12 @@ function setOnboardingStep(step) {
     item.classList.toggle("active", active);
     if (active) item.setAttribute("aria-current", "step"); else item.removeAttribute("aria-current");
   });
-  $("#onboardingNext").textContent = onboardingStep === 0 ? "Continue with Google" : onboardingStep === 1 ? "Verify access code" : onboardingStep === 2 ? "Claim my number" : needsSetupRestart ? "Finish & restart" : "Done";
+  $("#onboardingNext").textContent = onboardingStep === 0 ? "Continue with Google" : onboardingStep === 1 ? "Review subscription" : onboardingStep === 2 ? "Claim my number" : needsSetupRestart ? "Finish & restart" : "Done";
   $("#onboardingError").textContent = "";
   if (onboardingStep === 1) {
-    $("#accessAccountName").textContent = state.account?.account?.name || "Google account";
-    $("#accessAccountEmail").textContent = state.account?.account?.email || "";
+    $("#subscriptionAccountName").textContent = state.account?.account?.name || "Google account";
+    $("#subscriptionAccountEmail").textContent = state.account?.account?.email || "";
+    renderOnboardingBilling();
   }
   if (onboardingStep === 2) {
     $("#setupAccountName").textContent = state.account?.account?.name || "Google account";
@@ -730,7 +765,7 @@ function setOnboardingStep(step) {
 function openOnboarding() {
   if (!state.desktop?.isDesktopApp) return;
   setupProvisionedNumber = state.users?.[0]?.phoneNumber || setupProvisionedNumber;
-  setOnboardingStep(!state.account?.signedIn ? 0 : !state.account?.account?.accessApproved ? 1 : state.users?.length ? 3 : 2);
+  setOnboardingStep(nextOnboardingStep());
   if (!$("#onboardingDialog").open) $("#onboardingDialog").showModal();
 }
 
@@ -749,7 +784,7 @@ async function signInWithGoogle() {
       });
       if (result.status === "complete") {
         state.account = { signedIn: true, account: result.account };
-        await refresh(); setOnboardingStep(!state.account?.account?.accessApproved ? 1 : state.users?.length ? 3 : 2);
+        await refresh(); setOnboardingStep(nextOnboardingStep());
         notify(`Signed in as ${result.account?.email || "your Google account"}`);
         return;
       }
@@ -761,29 +796,101 @@ async function signInWithGoogle() {
   }
 }
 
-async function verifyAccessCode() {
-  if (!state.account?.signedIn) throw new Error("Sign in with Google first.");
-  const code = $("#setupAccessCode").value.trim();
-  if (code.length < 4) throw new Error("Enter the access code provided by the DialDo owner.");
-  const button = $("#onboardingNext"); button.disabled = true; button.textContent = "Checking…";
-  $("#onboardingProgress").hidden = false; $("#onboardingProgress span").textContent = "Securely checking your access code…";
-  try {
-    const result = await api("/api/account/access", { method: "POST", body: JSON.stringify({ code }) });
-    state.account = { signedIn: true, account: result.account };
-    $("#setupAccessCode").value = "";
-    await refresh();
-    setOnboardingStep(state.users?.length ? 3 : 2);
-    notify("DialDo access approved");
-  } finally {
-    $("#onboardingProgress").hidden = true; button.disabled = false;
-  }
+function renderOnboardingBilling() {
+  const billing = state.billing;
+  const price = monthlySubscriptionPrice();
+  $("#setupMonthlyPrice").textContent = `${price}/month`;
+  const active = paidSubscriptionReady();
+  if (billingCheckoutUrl && Date.now() >= billingCheckoutExpiresAt) billingCheckoutUrl = "";
+  const awaiting = Boolean(billingCheckoutUrl);
+  $("#setupBillingStatusTitle").textContent = active ? "Payment verified" : awaiting ? "Waiting for payment verification" : billing?.hasSubscription ? "Existing subscription found" : "Payment required before activation";
+  $("#setupBillingStatus").textContent = active
+    ? "Your paid subscription is linked to this Google account. Continue to connect your Mac."
+    : !billing ? "We could not verify your subscription. Check your connection and refresh the status."
+    : !billing.configured ? "Secure billing is temporarily unavailable. Please try again later. Activation stays locked until the server verifies payment."
+    : awaiting ? "Complete payment in Stripe, then return here. DialDo checks automatically while this screen is open. A checkout page alone does not activate your account."
+    : billing.hasSubscription ? "Manage your existing subscription to resolve payment. You do not need to buy a second subscription for this account."
+    : "Checkout charges your first month now. We verify payment with the server before assigning your number.";
+  $("#setupReturnToCheckout").hidden = !awaiting || active;
+  $("#setupReturnToCheckout").textContent = billing?.hasSubscription ? "Return to billing management" : "Return to secure checkout";
+  $("#onboardingNext").textContent = active ? "Continue setup" : awaiting || !billing?.configured ? "Refresh subscription status" : billing.hasSubscription ? "Manage subscription" : `Subscribe for ${price}/month`;
 }
+
+async function openSubscriptionCheckout() {
+  if (!state.account?.signedIn) throw new Error("Sign in with Google first.");
+  const billing = await api("/api/billing");
+  state.billing = billing;
+  if (!billing.configured) throw new Error("Secure billing is temporarily unavailable. Please try again later.");
+  const accountId = state.account.account?.id || state.account.account?.email || "";
+  // Reuse the pending session on repeated clicks; the server also enforces account-level idempotency.
+  if (!billingCheckoutUrl || Date.now() >= billingCheckoutExpiresAt || billingCheckoutAccountId !== accountId || billing.hasSubscription) {
+    const result = await api(billing.hasSubscription ? "/api/billing/portal" : "/api/billing/checkout", { method: "POST", body: "{}" });
+    const checkoutUrl = new URL(result.url);
+    if (checkoutUrl.protocol !== "https:" || !["checkout.stripe.com", "billing.stripe.com"].includes(checkoutUrl.hostname)) {
+      throw new Error("The billing service returned an unexpected checkout address. Please contact support.");
+    }
+    billingCheckoutUrl = checkoutUrl.href;
+    billingCheckoutAccountId = accountId;
+    billingCheckoutExpiresAt = result.expiresAt ? Date.parse(result.expiresAt) : Date.now() + 10 * 60_000;
+  }
+  window.open(billingCheckoutUrl, "_blank", "noopener");
+  billingPollingUntil = Date.now() + 10 * 60_000;
+  if (onboardingStep === 1) renderOnboardingBilling();
+}
+
+async function refreshSubscriptionStatus() {
+  if (billingRefreshInFlight) return false;
+  billingRefreshInFlight = true;
+  try {
+    state.billing = await api("/api/billing");
+    renderBilling();
+    if (!paidSubscriptionReady()) {
+      if (onboardingStep === 1) renderOnboardingBilling();
+      return false;
+    }
+    billingPollingUntil = 0;
+    billingCheckoutUrl = "";
+    await refresh();
+    if (!paidSubscriptionReady()) return false;
+    if ($("#onboardingDialog").open && onboardingStep === 1) {
+      setOnboardingStep(nextOnboardingStep());
+      notify("Subscription verified. Continue connecting your Mac.");
+    }
+    return true;
+  } finally { billingRefreshInFlight = false; }
+}
+
+async function continueSubscriptionSetup() {
+  if (!state.account?.signedIn) throw new Error("Sign in with Google first.");
+  if (await refreshSubscriptionStatus()) return;
+  if (billingCheckoutUrl) {
+    $("#onboardingError").textContent = "Payment is not verified yet. Complete Stripe checkout or resolve your existing subscription, then refresh. Do not purchase a second subscription.";
+    return;
+  }
+  await openSubscriptionCheckout();
+}
+
+setInterval(() => {
+  if (!$("#onboardingDialog").open || onboardingStep !== 1 || !state.account?.signedIn || Date.now() >= billingPollingUntil || onboardingActionInFlight) return;
+  void refreshSubscriptionStatus().catch(() => {
+    $("#setupBillingStatus").textContent = "Unable to reach billing right now. Your payment will be checked again; you can also refresh the status.";
+  });
+}, 3000);
+
+$("#setupReturnToCheckout").addEventListener("click", async () => {
+  const button = $("#setupReturnToCheckout");
+  if (button.disabled) return;
+  button.disabled = true;
+  try { await openSubscriptionCheckout(); }
+  catch (error) { $("#onboardingError").textContent = error.message; }
+  finally { button.disabled = false; }
+});
 
 async function activateManagedMac() {
   const caller = normalizeCallerNumber($("#setupAllowedCaller").value);
   const pin = $("#setupVoicePin").value;
   if (!state.account?.signedIn) throw new Error("Sign in with Google first.");
-  if (!state.account?.account?.accessApproved) throw new Error("Enter your DialDo access code first.");
+  if (!paidSubscriptionReady()) throw Object.assign(new Error("Activate your paid subscription before claiming a number."), { status: 402 });
   if (!caller) throw new Error("Enter a valid phone number. US numbers can be entered with or without +1.");
   if (!/^\d{4,12}$/.test(pin)) throw new Error("Choose a 4–12 digit numeric PIN.");
   if (!$("#setupActivationConsent").checked) throw new Error("Approve the number assignment and safety notice to continue.");
@@ -830,22 +937,26 @@ $("#onboardingForm").addEventListener("submit", (event) => event.preventDefault(
 $("#openOnboarding").addEventListener("click", openOnboarding);
 $("#closeOnboarding").addEventListener("click", () => $("#onboardingDialog").close());
 $("#onboardingNext").addEventListener("click", async () => {
+  if (onboardingActionInFlight) return;
+  onboardingActionInFlight = true;
+  $("#onboardingNext").disabled = true;
   try {
     if (onboardingStep === 0) await signInWithGoogle();
-    else if (onboardingStep === 1) await verifyAccessCode();
+    else if (onboardingStep === 1) await continueSubscriptionSetup();
     else if (onboardingStep === 2) await activateManagedMac();
     else await finishManagedSetup();
   }
   catch (error) {
     if (error.status === 402) {
-      try {
-        const checkout = await api("/api/billing/checkout", { method: "POST", body: "{}" });
-        window.open(checkout.url, "_blank", "noopener");
-        $("#onboardingError").textContent = "Complete the secure checkout, then click Activate again. Your enrollment is saved and no second number will be purchased.";
-      } catch (checkoutError) { $("#onboardingError").textContent = checkoutError.message; }
+      await refresh();
+      setOnboardingStep(1);
+      $("#onboardingError").textContent = "A paid subscription is required. Review payment here before claiming your number. Your caller and PIN entries are kept in this screen.";
     } else $("#onboardingError").textContent = error.message;
+  } finally {
+    onboardingActionInFlight = false;
     $("#onboardingNext").disabled = false;
-    $("#onboardingNext").textContent = onboardingStep === 0 ? "Continue with Google" : onboardingStep === 1 ? "Verify access code" : onboardingStep === 2 ? "Claim my number" : "Finish & restart";
+    if (onboardingStep === 1) renderOnboardingBilling();
+    else $("#onboardingNext").textContent = onboardingStep === 0 ? "Continue with Google" : onboardingStep === 2 ? "Claim my number" : needsSetupRestart ? "Finish & restart" : "Done";
   }
 });
 $("#copySetupNumber").addEventListener("click", async () => { const number = $("#setupPersonalNumber").textContent; if (number && number !== "Number pending") { await navigator.clipboard.writeText(number); notify("Personal number copied"); } });

@@ -243,6 +243,9 @@ export class Orchestrator {
       }
       if (!this.policy.supersedesPending(utterance)) return this.speak(task, taskConfirmationPrompt(task, pending.plan, pending.name, pending.arguments));
       this.pending.delete(task.id); task.status = "listening";
+      // A caller replaced the unapproved request; classify the new request
+      // afresh instead of inheriting the previous task's model.
+      task.executionModel = undefined;
       this.store.audit(task.id, "tool_superseded", { name: pending.name });
     }
 
@@ -261,8 +264,9 @@ export class Orchestrator {
     if (/\b(status|did it work|what happened)\b/i.test(utterance) && task.result) return this.speak(task, task.result.summary);
 
     try {
-      const preferredModel = initialPlanningModel("", user?.model ?? this.config.openai.model, this.config);
-      const model = initialPlanningModel(utterance, preferredModel, this.config);
+      const preferredModel = task.executionModel ?? initialPlanningModel("", user?.model ?? this.config.openai.model, this.config);
+      const model = task.executionModel ?? initialPlanningModel(utterance, preferredModel, this.config);
+      task.executionModel = model;
       if (model !== preferredModel) this.store.audit(task.id, "planner_escalated", { reason: "chained_request", from: preferredModel, to: model });
       const decision = await this.brain.decide(task, utterance, undefined, model);
       task.usage = addUsage(task.usage, decision.usage, model);
@@ -360,7 +364,9 @@ export class Orchestrator {
     task.result = result;
     task.status = "running";
     this.store.audit(task.id, "tool_finished", { name, ok: result.ok, summary: result.summary });
-    const model = initialPlanningModel("", user?.model ?? this.config.openai.model, this.config);
+    // Keep the model selected for this task. A complex request remains on
+    // Astra across every step; a Terra failure escalates once and stays there.
+    const model = task.executionModel ?? user?.model ?? this.config.openai.model;
     const resultData = result.data as { usage?: { input_tokens?: number; output_tokens?: number }; usageModel?: string; terminalFailure?: boolean } | undefined;
     if (resultData?.usage) task.usage = addUsage(task.usage, {
       inputTokens: resultData.usage.input_tokens ?? 0,
@@ -390,6 +396,7 @@ export class Orchestrator {
     let decision: AgentDecision;
     try {
       const planningModel = recoveryModel(model, this.config, currentFailures > 0);
+      task.executionModel = planningModel;
       if (planningModel !== model) this.store.audit(task.id, "planner_escalated", { reason: "tool_failure", from: model, to: planningModel });
       decision = await this.brain.decide(task, "Evaluate every goal criterion from direct evidence. Choose one distinct next action only if required; otherwise report the outcome.", plannerResult, planningModel, context);
       task.usage = addUsage(task.usage, decision.usage, planningModel);
@@ -424,6 +431,7 @@ export class Orchestrator {
       };
       try {
         const planningModel = recoveryModel(model, this.config, true);
+        task.executionModel = planningModel;
         if (planningModel !== model) this.store.audit(task.id, "planner_escalated", { reason: "duplicate_recovery", from: model, to: planningModel });
         decision = await this.brain.decide(task, "Do not repeat an action from the ledger. Select a distinct recovery only when needed, or finish with the verified outcome.", plannerResult, planningModel, context);
         task.usage = addUsage(task.usage, decision.usage, planningModel);
@@ -464,6 +472,7 @@ export class Orchestrator {
       };
       try {
         const planningModel = recoveryModel(model, this.config, true);
+        task.executionModel = planningModel;
         if (planningModel !== model) this.store.audit(task.id, "planner_escalated", { reason: "completion_recovery", from: model, to: planningModel });
         decision = await this.brain.decide(task, "The task is not complete. Use the durable request and ledger to perform one distinct action that proves the missing outcome.", plannerResult, planningModel, context);
         task.usage = addUsage(task.usage, decision.usage, planningModel);

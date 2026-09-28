@@ -17,6 +17,7 @@ describe("managed control-plane store", () => {
     const device = store.enroll(id, token, "Alice's Mac");
     expect(device).not.toHaveProperty("token");
     expect(store.authenticate(`${id}.${token}`)).toBe(id);
+    expect(store.hasApprovedAccess(id)).toBe(false);
     expect(store.authenticate(`${id}.${randomBytes(32).toString("hex")}`)).toBeUndefined();
     store.close();
   });
@@ -48,7 +49,8 @@ describe("managed control-plane store", () => {
     expect(store.hasBillingEvent("evt_still_not_recorded")).toBe(false);
     store.incrementMonthlyUsage(id, "ai_requests", 2, "2026-08");
     store.incrementMonthlyUsage(id, "call_seconds", 61, "2026-08");
-    expect(store.getMonthlyUsage(id, "2026-08")).toMatchObject({ aiRequests: 2, callSeconds: 61, smsMessages: 0 });
+    store.recordAiSpend(id, 0.125, "2026-08");
+    expect(store.getMonthlyUsage(id, "2026-08")).toMatchObject({ aiRequests: 2, callSeconds: 61, smsMessages: 0, aiEstimatedUsd: 0.125 });
     store.close();
   });
 
@@ -89,6 +91,8 @@ describe("managed control-plane store", () => {
     expect(sameSecond.status).toBe("canceled");
     const replacement = store.upsertBillingAccount({ deviceId: id, customerId: "cus_new", subscriptionId: "sub_new", status: "active", cancelAtPeriodEnd: false, stripeEventCreated: 600 });
     expect(replacement).toMatchObject({ subscriptionId: "sub_new", status: "active", stripeEventCreated: 600 });
+    const delayedOld = store.upsertBillingAccount({ deviceId: id, customerId: "cus_new", subscriptionId: "sub_old", status: "canceled", cancelAtPeriodEnd: false, stripeEventCreated: 700 });
+    expect(delayedOld).toMatchObject({ subscriptionId: "sub_new", status: "active", stripeEventCreated: 600 });
     store.close();
   });
 
@@ -146,8 +150,8 @@ describe("managed control-plane store", () => {
     const attempt = store.createAuthAttempt({ deviceId, deviceToken, label: "Account Mac", state, codeVerifier: "verifier" });
     expect(store.getAuthAttemptStatus(attempt.id, attempt.secret)).toEqual({ status: "pending" });
     const account = store.completeAuthAttempt(state, { subject: "google-user-1", email: "owner@example.com", name: "Owner" });
-    expect(account.accessApproved).toBe(false);
-    expect(store.hasApprovedAccess(deviceId)).toBe(false);
+    expect(account.accessApproved).toBe(true);
+    expect(store.hasApprovedAccess(deviceId)).toBe(true);
     expect(store.getAuthAttemptStatus(attempt.id, attempt.secret)).toMatchObject({ status: "complete", account: { id: account.id, email: "owner@example.com" } });
     expect(store.authenticate(`${deviceId}.${deviceToken}`)).toBe(deviceId);
     expect(store.getAccountForDevice(deviceId)).toMatchObject({ id: account.id, name: "Owner" });
@@ -155,6 +159,28 @@ describe("managed control-plane store", () => {
     expect(store.hasApprovedAccess(deviceId)).toBe(true);
     expect(store.getAuthAttemptStatus(attempt.id, randomBytes(32).toString("base64url"))).toBeUndefined();
     store.close();
+  });
+
+  it("reuses pending checkout across retries, restart and replacement Mac without overlapping payment windows", async () => {
+    directory = await mkdtemp(path.join(os.tmpdir(), "dialdo-checkout-attempt-"));
+    const store = new ControlPlaneStore(directory); await store.load();
+    const deviceId = randomUUID(); const token = randomBytes(32).toString("hex"); const state = randomUUID();
+    store.createAuthAttempt({ deviceId, deviceToken: token, label: "First", state, codeVerifier: "test" });
+    store.completeAuthAttempt(state, { subject: "checkout-owner", email: "first@example.com", name: "Owner" });
+    const now = new Date();
+    const first = store.getOrCreateCheckoutAttempt(deviceId, "price_999", undefined, now);
+    expect(store.getOrCreateCheckoutAttempt(deviceId, "price_999", "different@example.com", now)).toEqual(first);
+    store.close();
+    const restarted = new ControlPlaneStore(directory); await restarted.load();
+    const nextId = randomUUID(); const nextState = randomUUID();
+    restarted.createAuthAttempt({ deviceId: nextId, deviceToken: randomBytes(32).toString("hex"), label: "Replacement", state: nextState, codeVerifier: "test" });
+    restarted.completeAuthAttempt(nextState, { subject: "checkout-owner", email: "new@example.com", name: "Owner" });
+    expect(restarted.hasApprovedAccess(deviceId)).toBe(false);
+    expect(restarted.getOrCreateCheckoutAttempt(nextId, "price_999", undefined, new Date(now.getTime() + 31 * 60_000))).toEqual(first);
+    const fresh = restarted.getOrCreateCheckoutAttempt(nextId, "price_999", undefined, new Date(now.getTime() + 32 * 60_000));
+    expect(fresh.id).not.toBe(first.id);
+    expect(fresh.deviceId).toBe(nextId);
+    restarted.close();
   });
 
   it("moves the account number, subscription, and usage to a replacement Mac", async () => {

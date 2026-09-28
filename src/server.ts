@@ -286,7 +286,7 @@ export async function createApp(appConfig: AppConfig = config, desktopRuntime?: 
   });
   app.post("/api/account/access", async (req, res, next) => {
     try {
-      const input = z.object({ code: z.string().trim().min(4).max(128) }).parse(req.body);
+      const input = z.object({ code: z.string().trim().max(128).optional() }).parse(req.body ?? {});
       return res.json(await desktopManagedRequest("/v1/access/verify", { method: "POST", body: input }));
     } catch (error) { next(error); }
   });

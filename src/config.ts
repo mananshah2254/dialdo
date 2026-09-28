@@ -29,7 +29,9 @@ const schema = z.object({
   OPENAI_COMPUTER_MODEL: z.string().default(COMPUTER_MODEL),
   OPENAI_RECOVERY_MODEL: z.string().default(RECOVERY_MODEL),
   SPEECH_PROVIDER: z.enum(["openai", "local"]).default("openai"),
-  OPENAI_TRANSCRIBE_MODEL: z.string().default("gpt-4o-transcribe"),
+  // gpt-transcribe is the accuracy-first model for normal commands. PIN and
+  // confirmation turns keep the fast model configurable independently.
+  OPENAI_TRANSCRIBE_MODEL: z.string().default("gpt-transcribe"),
   OPENAI_FAST_TRANSCRIBE_MODEL: z.string().default("gpt-4o-transcribe"),
   OPENAI_TTS_MODEL: z.string().default("tts-1"),
   OPENAI_TTS_VOICE: z.string().default("alloy"),

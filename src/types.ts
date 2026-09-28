@@ -64,6 +64,9 @@ export interface TaskRecord {
   authAttempts?: number;
   userId?: string;
   calledNumber?: string;
+  /** Model that owns the current task. Persisted so confirmation/resume and
+   * recovery never silently downgrade a complex task to the user default. */
+  executionModel?: string;
   usage?: { inputTokens: number; outputTokens: number; estimatedUsd: number };
 }
 

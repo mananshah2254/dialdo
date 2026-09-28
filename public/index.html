@@ -95,7 +95,7 @@
       </div>
       <div class="cost-grid">
         <article class="card cost-card"><div class="section-title"><div><p class="eyebrow">BY USER</p><h3>Measured API usage</h3></div></div><div id="usageRows" class="usage-rows"></div></article>
-        <article class="card cost-card"><div class="section-title"><div><p class="eyebrow">SMART MODEL COMPARISON</p><h3>300k input · 50k output</h3></div></div><div class="price-row selected"><b>GPT-5.6 Terra · recommended</b><span>$1.50/mo</span></div><div class="price-row"><b>GPT-5.6 Luna · economy</b><span>$0.60/mo</span></div><p class="fineprint">DialDo uses Terra for stronger planning, visual control, and recovery. Luna remains available for lower-cost, straightforward use. Reasoning cost only; speech, phone service, taxes, and carrier fees are separate.</p></article>
+        <article class="card cost-card"><div class="section-title"><div><p class="eyebrow">SMART MODEL ROUTING</p><h3>Right model for each task</h3></div></div><div class="price-row selected"><b>GPT-5.6 Terra · routine</b><span>low cost</span></div><div class="price-row"><b>GPT-6 Astra · complex</b><span>full-task reasoning</span></div><p class="fineprint">DialDo keeps simple calls on Terra and moves multi-step or visual work to Astra through completion and recovery. Speech, phone service, taxes, and carrier fees are separate; managed accounts include a $3 monthly AI allowance.</p></article>
       </div>
     </section>
 
@@ -114,7 +114,7 @@
 
     <section id="setup" class="view">
       <div class="section-page"><p class="eyebrow">YOUR DIALDO</p><h2>Setup & access</h2><p>Everything needed to receive calls and control this Mac, in one place.</p></div>
-      <article id="desktopSetupCard" class="card desktop-setup-card" hidden><div><span class="live"><i></i> DIALDO FOR MAC</span><h3 id="setupHeroTitle">Finish connecting this Mac</h3><p id="setupHeroText">Sign in with Google, choose your calling number and PIN, then approve Mac access.</p></div><button id="openOnboarding" class="primary">Continue setup</button></article>
+      <article id="desktopSetupCard" class="card desktop-setup-card" hidden><div><span class="live"><i></i> DIALDO FOR MAC</span><h3 id="setupHeroTitle">Finish connecting this Mac</h3><p id="setupHeroText">Sign in with Google, subscribe, choose your calling number and PIN, then approve Mac access.</p></div><button id="openOnboarding" class="primary">Continue setup</button></article>
       <article id="updateCard" class="card update-card" hidden>
         <span id="updateIcon" class="update-icon" aria-hidden="true">↻</span>
         <div class="update-copy">
@@ -125,10 +125,10 @@
         <div class="update-actions"><button id="updateSecondary" class="secondary" type="button" hidden>Later</button><button id="updateAction" class="primary" type="button">Check for updates</button></div>
       </article>
       <article id="billingCard" class="card billing-card" hidden>
-        <div class="billing-offer"><span id="billingBadge">LAUNCH OFFER</span><h3 id="billingTitle">Free through August 15</h3><p id="billingMessage">Then $9.99/month for your personal number and Mac agent. Cancel anytime.</p></div>
-        <div class="billing-price"><strong id="billingPrice"><small>$</small>9.99</strong><span>per month<br>after launch</span></div>
-        <div class="billing-usage"><small>THIS MONTH</small><div><span id="billingCallUsage">0 / 60 call min</span><span id="billingAiUsage">0 / 1,000 AI requests</span><span id="billingSmsUsage">0 / 50 messages</span></div></div>
-        <button id="billingAction" class="primary">Add payment method</button>
+        <div class="billing-offer"><span id="billingBadge">DIALDO PERSONAL</span><h3 id="billingTitle">Your personal Mac agent</h3><p id="billingMessage">$9.99/month for your personal number and Mac agent. Payment is required before activation. Cancel anytime.</p></div>
+        <div class="billing-price"><strong id="billingPrice"><small>$</small>9.99</strong><span>per month<br>no free trial</span></div>
+        <div class="billing-usage"><small>THIS MONTH</small><div><span id="billingCallUsage">0 / 60 call min</span><span id="billingAiUsage">0 / 1,000 AI requests · $0.00 / $3.00</span><span id="billingSmsUsage">0 / 50 messages</span></div></div>
+        <button id="billingAction" class="primary">Subscribe for $9.99/month</button>
       </article>
       <div class="setup-essentials">
         <article class="card essential-card"><span class="essential-icon">☎</span><div><small>PERSONAL NUMBER</small><b id="setupNumberStatus">Not assigned</b><p>Call this number from anywhere.</p></div><i id="setupNumberCheck"></i></article>
@@ -159,7 +159,7 @@
           <label><span>Preferred US area code</span><input id="quickAreaCode" required inputmode="numeric" pattern="[0-9]{3}" maxlength="3" placeholder="312" /><small>An unused owned number is reused before buying one.</small></label>
           <label class="wide quick-workspace"><span>Workspace on this Mac</span><div><input id="quickWorkspace" required placeholder="/Users/alice/Documents" /><button id="quickChooseWorkspace" type="button" class="secondary">Choose folder</button></div><small>Tasks cannot access files outside this folder.</small></label>
           <label><span>Spoken PIN</span><input id="quickUserPin" required type="password" inputmode="numeric" pattern="[0-9]{4,12}" placeholder="4–12 digits" /></label>
-          <label><span>AI model</span><select id="quickUserModel"><option value="gpt-5.6-terra" selected>GPT-5.6 Terra · recommended</option><option value="gpt-5.6-luna">GPT-5.6 Luna · economy</option></select><small>Terra provides stronger planning and multi-step reasoning while remaining cost-balanced.</small></label>
+        <label><span>AI model</span><select id="quickUserModel"><option value="gpt-5.6-terra" selected>GPT-5.6 Terra · routine</option><option value="gpt-5.6-luna">GPT-5.6 Luna · economy</option></select><small>Simple requests use your selected model; complex tasks automatically use Astra.</small></label>
           <label><span>Completion notification</span><select id="quickUserNotify"><option value="none">Only when requested</option><option value="sms">SMS after every task</option><option value="email">Email after every task</option></select></label>
           <label><span>Email or SMS destination</span><input id="quickUserNotifyTo" placeholder="alice@example.com" /></label>
         </div>
@@ -181,7 +181,7 @@
         <label class="wide"><span>Approved caller numbers</span><input id="userCallers" required placeholder="+13125550101, +13125550102" /><small>Exact E.164 numbers, separated by commas.</small></label>
         <label class="wide"><span>Local workspace</span><input id="userWorkspace" required placeholder="/Users/alice/Documents" /></label>
         <label><span>Voice PIN</span><input id="userPin" type="password" inputmode="numeric" pattern="[0-9]{4,12}" placeholder="4–12 digits" /><small id="pinHelp">Required for new users.</small></label>
-        <label><span>AI model</span><select id="userModel"><option value="gpt-5.6-terra" selected>GPT-5.6 Terra · recommended</option><option value="gpt-5.6-luna">GPT-5.6 Luna · economy</option></select><small>Terra provides stronger planning and multi-step reasoning while remaining cost-balanced.</small></label>
+        <label><span>AI model</span><select id="userModel"><option value="gpt-5.6-terra" selected>GPT-5.6 Terra · routine</option><option value="gpt-5.6-luna">GPT-5.6 Luna · economy</option></select><small>Simple requests use your selected model; complex tasks automatically use Astra.</small></label>
         <label><span>Notification</span><select id="userNotify"><option value="none">None</option><option value="email">Email</option><option value="sms">SMS</option></select></label>
         <label><span>Destination</span><input id="userNotifyTo" placeholder="alice@example.com" /></label>
         <label class="toggle wide"><input id="userEnabled" type="checkbox" checked /><span>Allow this user to receive calls and run tasks</span></label>
@@ -207,24 +207,25 @@
     <form id="onboardingForm">
       <div class="onboarding-side">
         <div class="onboarding-logo"><span class="brandmark"><img src="/dialdo-mark.svg" alt="" /></span><div><strong>DialDo</strong><small>VOICE → ACTION</small></div></div>
-        <div class="setup-progress" aria-label="Setup progress"><div data-onboarding-step="0" class="active" aria-current="step"><i>1</i><span>Account<small>Google sign-in</small></span></div><div data-onboarding-step="1"><i>2</i><span>Access<small>Invitation code</small></span></div><div data-onboarding-step="2"><i>3</i><span>Personal number<small>Caller & voice PIN</small></span></div><div data-onboarding-step="3"><i>4</i><span>Mac access<small>Apple permissions</small></span></div></div>
-        <div class="onboarding-private"><b>Affordable budget mode</b><p>Provider keys and setup are automatic. To keep costs low, this version is optimized for smaller, clearly described tasks rather than long or highly complex workflows.</p></div>
+        <div class="setup-progress" aria-label="Setup progress"><div data-onboarding-step="0" class="active" aria-current="step"><i>1</i><span>Account<small>Google sign-in</small></span></div><div data-onboarding-step="1"><i>2</i><span>Subscription<small>$9.99 per month</small></span></div><div data-onboarding-step="2"><i>3</i><span>Personal number<small>Caller & voice PIN</small></span></div><div data-onboarding-step="3"><i>4</i><span>Mac access<small>Apple permissions</small></span></div></div>
+        <div class="onboarding-private"><b>Practical automation, clearly scoped</b><p>Provider setup is automatic. Task success depends on app support, your Mac’s permissions, and the clarity of your request. Your Mac must be awake and online; some tasks also need an unlocked screen.</p></div>
       </div>
       <div class="onboarding-main">
         <button id="closeOnboarding" type="button" class="onboarding-close" aria-label="Close">×</button>
         <section class="onboarding-panel active" data-panel="0">
           <p class="eyebrow">YOUR DIALDO ACCOUNT</p><h2>Continue with Google.</h2><p class="onboarding-lead">Sign in once so your personal number, subscription, and setup follow your account when you reinstall DialDo or replace your Mac.</p>
           <div class="google-account-promise"><span class="google-g">G</span><div><b>Secure account sign-in</b><p>DialDo requests only your verified name and email here. Gmail, Calendar, and Drive access stay off unless you enable those tools later.</p></div></div>
-          <div class="launch-plan"><b>DialDo Personal</b><span><strong>$0</strong> through Aug 15, 2026</span><span><strong>$9.99/month</strong> starting Aug 16 · cancel anytime</span></div>
+          <div class="launch-plan"><b>DialDo Personal</b><span><strong>$9.99/month</strong> · cancel anytime</span><span>Payment required before activation · no free trial</span></div>
           <div class="automatic-setup"><span>✓ Account-backed subscription</span><span>✓ One personal number</span><span>✓ Secure Mac pairing</span><span>✓ Easy reinstall</span></div>
           <div class="keychain-note"><span>🔒</span><div><b>Your device credential remains local</b><p>Google confirms who you are. DialDo stores the Mac’s private installation credential in encrypted macOS storage and never puts your Google password in the app.</p></div></div>
           <label class="legal-check account-consent"><input id="setupAccountConsent" type="checkbox" /><span>I agree to the <a href="https://voice.gitpixelpush.com/terms" target="_blank" rel="noopener">Terms</a> and <a href="https://voice.gitpixelpush.com/privacy" target="_blank" rel="noopener">Privacy Notice</a>, including use of Google identity, Twilio calling, AI processing, and account-level subscription tracking.</span></label>
         </section>
         <section class="onboarding-panel" data-panel="1">
-          <p class="eyebrow">PRIVATE EARLY ACCESS</p><h2>Enter your DialDo access code.</h2><p class="onboarding-lead">Your Google identity is confirmed. DialDo is currently invitation-only, so enter the code provided by the DialDo owner before claiming a number or controlling this Mac.</p>
-          <div class="signed-account"><span class="google-g">G</span><div><b id="accessAccountName">Google account</b><small id="accessAccountEmail"></small></div><em>Verified</em></div>
-          <div class="access-code-card"><span>⌁</span><label><b>ACCESS CODE</b><input id="setupAccessCode" type="password" autocomplete="one-time-code" minlength="4" maxlength="128" placeholder="Enter your access code" /><small>The code is checked securely by DialDo and is never saved on this Mac.</small></label></div>
-          <div class="keychain-note"><span>🔒</span><div><b>One approval per account</b><p>After approval, access follows this Google account across reinstalls. Changing the shared code does not remove users who were already approved.</p></div></div>
+          <p class="eyebrow">DIALDO PERSONAL</p><h2>Activate your subscription.</h2><p class="onboarding-lead">Secure Stripe checkout activates your personal number and Mac agent. Your subscription belongs to your Google account, so reinstalling does not require buying it again.</p>
+          <div class="signed-account"><span class="google-g">G</span><div><b id="subscriptionAccountName">Google account</b><small id="subscriptionAccountEmail"></small></div><em>Verified</em></div>
+          <div class="launch-plan"><b>One account. One personal number.</b><span><strong id="setupMonthlyPrice">$9.99/month</strong> · cancel anytime</span><span>No free trial. Recurs monthly until canceled; applicable taxes are shown at checkout.</span></div>
+          <div class="keychain-note"><span>🔒</span><div><b id="setupBillingStatusTitle">Payment required before activation</b><p id="setupBillingStatus" role="status" aria-live="polite">We verify your payment securely with the server before assigning a number.</p></div></div>
+          <button id="setupReturnToCheckout" type="button" class="secondary" hidden>Return to secure checkout</button>
         </section>
         <section class="onboarding-panel" data-panel="2">
           <p class="eyebrow">PERSONAL PHONE AGENT</p><h2>Choose who can call.</h2><p class="onboarding-lead">DialDo will claim one dedicated number for this account and protect it with your allowed caller number and spoken PIN.</p>
@@ -233,7 +234,7 @@
             <label><span>Phone allowed to call</span><input id="setupAllowedCaller" type="tel" inputmode="tel" autocomplete="tel" placeholder="(312) 555-0101" /><small>US numbers may be entered normally. International numbers need their + country code.</small></label>
             <label><span>Voice PIN</span><input id="setupVoicePin" type="password" inputmode="numeric" autocomplete="new-password" pattern="[0-9]{4,12}" maxlength="12" placeholder="4–12 digits" /><small>You will say this PIN at the start of each call.</small></label>
           </div>
-          <label class="legal-check activation-consent"><input id="setupActivationConsent" type="checkbox" /><span>I accept the free launch terms, authorize one dedicated Twilio number, and understand voice transcription can make mistakes and local call-recording laws apply. I will not be charged automatically unless I separately add a payment method.</span></label>
+          <label class="legal-check activation-consent"><input id="setupActivationConsent" type="checkbox" /><span>I authorize one dedicated Twilio number under my subscription. I understand voice transcription and automation can make mistakes, and I am responsible for following applicable call-recording laws.</span></label>
         </section>
         <section class="onboarding-panel" data-panel="3">
           <p class="eyebrow">PHONE AGENT CONNECTED</p><h2>Your number is ready.</h2><p class="onboarding-lead">DialDo has configured the gateway, caller allowlist, PIN, home-folder workspace, low-cost model, SMS completion notifications, and launch at login.</p>

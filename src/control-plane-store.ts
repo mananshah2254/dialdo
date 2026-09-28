@@ -55,6 +55,7 @@ export type MonthlyUsage = {
   aiRequests: number;
   smsMessages: number;
   callSeconds: number;
+  aiEstimatedUsd?: number;
 };
 
 function tokenHash(token: string) {
@@ -123,12 +124,21 @@ export class ControlPlaneStore {
         event_type TEXT NOT NULL,
         processed_at TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS checkout_attempts (
+        account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+        id TEXT NOT NULL, created_at TEXT NOT NULL, device_id TEXT NOT NULL,
+        price_id TEXT NOT NULL, email TEXT, customer_id TEXT
+      );
+      CREATE TABLE IF NOT EXISTS retired_subscriptions (
+        subscription_id TEXT PRIMARY KEY, retired_at TEXT NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS monthly_usage (
         device_id TEXT NOT NULL,
         period TEXT NOT NULL,
         ai_requests INTEGER NOT NULL DEFAULT 0,
         sms_messages INTEGER NOT NULL DEFAULT 0,
         call_seconds INTEGER NOT NULL DEFAULT 0,
+        ai_estimated_usd_micros INTEGER NOT NULL DEFAULT 0,
         updated_at TEXT NOT NULL,
         PRIMARY KEY(device_id, period),
         FOREIGN KEY(device_id) REFERENCES devices(id) ON DELETE CASCADE
@@ -150,6 +160,8 @@ export class ControlPlaneStore {
         FOREIGN KEY(account_id) REFERENCES accounts(id) ON DELETE SET NULL
       );
     `);
+    const usageColumns = new Set((this.db.prepare("PRAGMA table_info(monthly_usage)").all() as Array<{ name: string }>).map((column) => column.name));
+    if (!usageColumns.has("ai_estimated_usd_micros")) this.db.exec("ALTER TABLE monthly_usage ADD COLUMN ai_estimated_usd_micros INTEGER NOT NULL DEFAULT 0");
     const deviceColumns = new Set((this.db.prepare("PRAGMA table_info(devices)").all() as Array<{ name: string }>).map((column) => column.name));
     if (!deviceColumns.has("account_id")) this.db.exec("ALTER TABLE devices ADD COLUMN account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL");
     const billingColumns = new Set((this.db.prepare("PRAGMA table_info(billing_accounts)").all() as Array<{ name: string }>).map((column) => column.name));
@@ -164,6 +176,9 @@ export class ControlPlaneStore {
       // Accounts that were already active before the invitation gate existed stay active.
       this.db.exec("UPDATE accounts SET access_approved_at = COALESCE(terms_accepted_at, created_at) WHERE access_approved_at IS NULL");
     }
+    // All accounts originate from verified Google sign-in. Invitation approval
+    // is no longer required; subscription entitlement remains a separate check.
+    this.db.exec("UPDATE accounts SET access_approved_at = COALESCE(terms_accepted_at, created_at) WHERE access_approved_at IS NULL");
     const authColumns = new Set((this.db.prepare("PRAGMA table_info(auth_attempts)").all() as Array<{ name: string }>).map((column) => column.name));
     if (!authColumns.has("terms_version")) this.db.exec("ALTER TABLE auth_attempts ADD COLUMN terms_version TEXT NOT NULL DEFAULT '2026-07-27'");
     this.db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_billing_account ON billing_accounts(account_id) WHERE account_id IS NOT NULL");
@@ -222,13 +237,10 @@ export class ControlPlaneStore {
 
   hasApprovedAccess(deviceId: string) {
     const row = this.database().prepare(`
-      SELECT d.account_id, a.access_approved_at
-      FROM devices d LEFT JOIN accounts a ON a.id = d.account_id
-      WHERE d.id = ?
-    `).get(deviceId) as { account_id?: string; access_approved_at?: string } | undefined;
-    if (!row) return false;
-    // Legacy code-enrolled devices have no Google account and retain their old behavior.
-    return !row.account_id || Boolean(row.access_approved_at);
+      SELECT a.id FROM devices d JOIN accounts a ON a.id = d.account_id
+      WHERE d.id = ? AND d.enabled = 1
+    `).get(deviceId) as { id?: string } | undefined;
+    return Boolean(row?.id);
   }
 
   approveAccountAccess(deviceId: string) {
@@ -287,6 +299,7 @@ export class ControlPlaneStore {
         this.database().prepare("INSERT INTO accounts(id, google_subject, email, name, picture, terms_version, terms_accepted_at, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)")
           .run(accountId, identity.subject, identity.email, identity.name, identity.picture ?? null, String(attempt.terms_version), now, now, now);
       }
+      this.database().prepare("UPDATE accounts SET access_approved_at = COALESCE(access_approved_at, ?) WHERE id = ?").run(now, accountId);
       const deviceId = String(attempt.device_id);
       const existingDevice = this.database().prepare("SELECT token_hash, account_id FROM devices WHERE id = ?").get(deviceId) as { token_hash?: Uint8Array; account_id?: string } | undefined;
       const attemptedHash = Buffer.from(attempt.device_token_hash as Uint8Array);
@@ -321,17 +334,17 @@ export class ControlPlaneStore {
       }
       const usageRows = this.database().prepare(`
         SELECT u.period, SUM(u.ai_requests) AS ai_requests, SUM(u.sms_messages) AS sms_messages,
-               SUM(u.call_seconds) AS call_seconds, MAX(u.updated_at) AS updated_at
+               SUM(u.call_seconds) AS call_seconds, SUM(u.ai_estimated_usd_micros) AS ai_estimated_usd_micros, MAX(u.updated_at) AS updated_at
         FROM monthly_usage u JOIN devices d ON d.id = u.device_id
         WHERE d.account_id = ? GROUP BY u.period
-      `).all(accountId) as Array<{ period: string; ai_requests: number; sms_messages: number; call_seconds: number; updated_at: string }>;
+      `).all(accountId) as Array<{ period: string; ai_requests: number; sms_messages: number; call_seconds: number; ai_estimated_usd_micros: number; updated_at: string }>;
       if (usageRows.length) {
         this.database().prepare("DELETE FROM monthly_usage WHERE device_id IN (SELECT id FROM devices WHERE account_id = ?)").run(accountId);
         const insertUsage = this.database().prepare(`
-          INSERT INTO monthly_usage(device_id, period, ai_requests, sms_messages, call_seconds, updated_at)
-          VALUES(?, ?, ?, ?, ?, ?)
+          INSERT INTO monthly_usage(device_id, period, ai_requests, sms_messages, call_seconds, ai_estimated_usd_micros, updated_at)
+          VALUES(?, ?, ?, ?, ?, ?, ?)
         `);
-        for (const usage of usageRows) insertUsage.run(deviceId, usage.period, usage.ai_requests, usage.sms_messages, usage.call_seconds, usage.updated_at);
+        for (const usage of usageRows) insertUsage.run(deviceId, usage.period, usage.ai_requests, usage.sms_messages, usage.call_seconds, Number(usage.ai_estimated_usd_micros ?? 0), usage.updated_at);
       }
       this.database().prepare("UPDATE auth_attempts SET completed_at = ?, account_id = ? WHERE id = ?").run(now, accountId, String(attempt.id));
       this.database().exec("COMMIT");
@@ -402,6 +415,24 @@ export class ControlPlaneStore {
     return undefined;
   }
 
+  getOrCreateCheckoutAttempt(deviceId: string, priceId: string, email?: string, now = new Date()) {
+    const account = this.getAccountForDevice(deviceId);
+    if (!account || !this.hasApprovedAccess(deviceId)) throw Object.assign(new Error("Sign in with Google first."), { statusCode: 403 });
+    const row = this.database().prepare("SELECT * FROM checkout_attempts WHERE account_id = ?").get(account.id) as Record<string, unknown> | undefined;
+    // Stripe sessions expire after 31 minutes. Do not create an overlapping
+    // session while an earlier one may still accept payment, even after restart.
+    if (row?.id && now.getTime() - Date.parse(String(row.created_at)) < 32 * 60_000) {
+      return { id: String(row.id), createdAt: String(row.created_at), deviceId: String(row.device_id), priceId: String(row.price_id),
+        ...(row.email ? { email: String(row.email) } : {}), ...(row.customer_id ? { customerId: String(row.customer_id) } : {}) };
+    }
+    const attempt = { id: randomUUID(), createdAt: now.toISOString(), deviceId, priceId, email: account.email || email, customerId: this.getBillingAccount(deviceId)?.customerId };
+    this.database().prepare(`INSERT INTO checkout_attempts(account_id, id, created_at, device_id, price_id, email, customer_id)
+      VALUES(?, ?, ?, ?, ?, ?, ?) ON CONFLICT(account_id) DO UPDATE SET
+      id=excluded.id, created_at=excluded.created_at, device_id=excluded.device_id, price_id=excluded.price_id, email=excluded.email, customer_id=excluded.customer_id`)
+      .run(account.id, attempt.id, attempt.createdAt, deviceId, priceId, attempt.email ?? null, attempt.customerId ?? null);
+    return attempt;
+  }
+
   upsertBillingAccount(input: Omit<BillingAccount, "updatedAt">) {
     const updatedAt = new Date().toISOString();
     const existing = this.getBillingAccount(input.deviceId);
@@ -410,13 +441,20 @@ export class ControlPlaneStore {
     const sameSubscription = Boolean(existing?.subscriptionId && input.subscriptionId && existing.subscriptionId === input.subscriptionId);
     const incomingEvent = input.stripeEventCreated;
     const existingEvent = existing?.stripeEventCreated;
-    if (sameSubscription && existing && incomingEvent !== undefined && existingEvent !== undefined) {
+    const retired = input.subscriptionId ? this.database().prepare("SELECT subscription_id FROM retired_subscriptions WHERE subscription_id = ?").get(input.subscriptionId) as { subscription_id?: string } | undefined : undefined;
+    if (existing && retired?.subscription_id) return existing;
+    if (existing && incomingEvent !== undefined && existingEvent !== undefined) {
       if (incomingEvent < existingEvent) return existing;
-      if (existing.status === "canceled" && input.status !== "canceled" && incomingEvent <= existingEvent) return existing;
+      if (sameSubscription && existing.status === "canceled" && input.status !== "canceled" && incomingEvent <= existingEvent) return existing;
     }
     const sameState = Boolean(existing && sameSubscription && (input.status ?? existing.status) === existing.status);
     const statusChangedAt = sameState ? (existing?.statusChangedAt ?? existing?.updatedAt ?? updatedAt) : (input.statusChangedAt ?? updatedAt);
-    this.database().prepare(`
+    this.database().exec("SAVEPOINT billing_update");
+    try {
+      if (existing?.subscriptionId && input.subscriptionId && !sameSubscription) {
+        this.database().prepare("INSERT OR IGNORE INTO retired_subscriptions(subscription_id, retired_at) VALUES(?, ?)").run(existing.subscriptionId, updatedAt);
+      }
+      this.database().prepare(`
       INSERT INTO billing_accounts(device_id, account_id, customer_id, subscription_id, status, current_period_end, cancel_at_period_end, email, status_changed_at, stripe_event_created, updated_at)
       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(device_id) DO UPDATE SET
@@ -424,14 +462,22 @@ export class ControlPlaneStore {
         customer_id = COALESCE(excluded.customer_id, billing_accounts.customer_id),
         subscription_id = COALESCE(excluded.subscription_id, billing_accounts.subscription_id),
         status = COALESCE(excluded.status, billing_accounts.status),
-        current_period_end = COALESCE(excluded.current_period_end, billing_accounts.current_period_end),
+        current_period_end = CASE WHEN excluded.subscription_id IS NULL OR excluded.subscription_id = billing_accounts.subscription_id
+          THEN COALESCE(excluded.current_period_end, billing_accounts.current_period_end) ELSE excluded.current_period_end END,
         cancel_at_period_end = excluded.cancel_at_period_end,
         email = COALESCE(excluded.email, billing_accounts.email),
         status_changed_at = excluded.status_changed_at,
         stripe_event_created = COALESCE(excluded.stripe_event_created, billing_accounts.stripe_event_created),
         updated_at = excluded.updated_at
     `).run(targetDeviceId, accountId ?? null, input.customerId ?? null, input.subscriptionId ?? null, input.status ?? null, input.currentPeriodEnd ?? null, input.cancelAtPeriodEnd ? 1 : 0, input.email ?? null, statusChangedAt, input.stripeEventCreated ?? null, updatedAt);
-    return this.getBillingAccount(input.deviceId)!;
+      const result = this.getBillingAccount(input.deviceId)!;
+      this.database().exec("RELEASE billing_update");
+      return result;
+    } catch (error) {
+      this.database().exec("ROLLBACK TO billing_update");
+      this.database().exec("RELEASE billing_update");
+      throw error;
+    }
   }
 
   recordBillingEvent(eventId: string, eventType: string) {
@@ -448,14 +494,27 @@ export class ControlPlaneStore {
 
   getMonthlyUsage(deviceId: string, period = new Date().toISOString().slice(0, 7)): MonthlyUsage {
     deviceId = this.usageOwner(deviceId);
-    const row = this.database().prepare("SELECT period, ai_requests, sms_messages, call_seconds FROM monthly_usage WHERE device_id = ? AND period = ?")
+    const row = this.database().prepare("SELECT period, ai_requests, sms_messages, call_seconds, ai_estimated_usd_micros FROM monthly_usage WHERE device_id = ? AND period = ?")
       .get(deviceId, period) as Record<string, unknown> | undefined;
     return {
       period,
       aiRequests: Number(row?.ai_requests ?? 0),
       smsMessages: Number(row?.sms_messages ?? 0),
-      callSeconds: Number(row?.call_seconds ?? 0)
+      callSeconds: Number(row?.call_seconds ?? 0),
+      aiEstimatedUsd: Number(row?.ai_estimated_usd_micros ?? 0) / 1_000_000
     };
+  }
+
+  recordAiSpend(deviceId: string, usd: number, period = new Date().toISOString().slice(0, 7)) {
+    deviceId = this.usageOwner(deviceId);
+    if (!Number.isFinite(usd) || usd < 0) throw new Error("AI spend must be non-negative.");
+    const micros = Math.ceil(usd * 1_000_000);
+    const now = new Date().toISOString();
+    this.database().prepare(`
+      INSERT INTO monthly_usage(device_id, period, ai_estimated_usd_micros, updated_at) VALUES(?, ?, ?, ?)
+      ON CONFLICT(device_id, period) DO UPDATE SET ai_estimated_usd_micros = ai_estimated_usd_micros + excluded.ai_estimated_usd_micros, updated_at = excluded.updated_at
+    `).run(deviceId, period, micros, now);
+    return this.getMonthlyUsage(deviceId, period);
   }
 
   incrementMonthlyUsage(deviceId: string, field: "ai_requests" | "sms_messages" | "call_seconds", amount = 1, period = new Date().toISOString().slice(0, 7)) {

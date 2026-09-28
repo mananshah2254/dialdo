@@ -12,7 +12,7 @@ Examples:
 - “Open YouTube, search for a football stream, and play one result.”
 - “Find the Q3 presentation and email it to me.”
 
-> **Project status:** DialDo 0.2.6 is a controlled beta for Apple Silicon Macs running macOS 12 or later. Public releases are signed with DialDo's Apple Developer ID and notarized by Apple.
+> **Project status:** This working tree prepares public paid signup: Google sign-in, $9.99/month, no invitation code and no free trial. The linked 0.2.6 installer predates this change; a gateway deployment and new signed/notarized desktop release are required. See [model research](docs/MODEL_RESEARCH.md) and [rollout checks](docs/PUBLIC_PAID_ROLLOUT.md).
 
 [Website](https://dialdo.com) · [Download DialDo 0.2.6](https://github.com/mananshah2254/dialdo-downloads/releases/download/v0.2.6/DialDo-0.2.6.dmg) · [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Costs](docs/COSTS.md)
 
@@ -104,7 +104,7 @@ DialDo prefers direct tools such as “find a file,” “extract a PDF,” or �
 
 ### Different AI models for different jobs
 
-The accuracy-first speech model handles commands, PINs, and confirmations. GPT-5.6 Terra is the recommended task model: low reasoning keeps normal calls responsive, while medium reasoning is reserved for recovery after a failed step. GPT-5.6 Luna remains available as an economy option and chained tasks automatically escalate to Terra.
+GPT-Transcribe handles normal phone commands with contextual vocabulary hints; the fast transcriber remains configurable for short PIN and approval turns. Terra keeps simple calls responsive. Multi-step or visual tasks automatically move to GPT-6 Astra and stay there through execution, verification, and recovery. The managed gateway enforces a $3 monthly AI budget per account and pauses new AI work before it can create surprise usage.
 
 ### Plugin architecture
 
@@ -121,7 +121,7 @@ The orchestrator applies confirmation, limits, logging, and completion checks ar
 ## Current capabilities
 
 - Personal Twilio number per user
-- Google sign-in, invitation access code, allowed caller, and spoken PIN
+- Google sign-in, paid subscription, allowed caller, and spoken PIN
 - Real-time call transcription and short spoken responses
 - File search with fuzzy filename matching
 - PDF and text extraction, summaries, notes, Word documents, and Excel workbooks
@@ -136,12 +136,12 @@ The orchestrator applies confirmation, limits, logging, and completion checks ar
 - Automatic restoration of an existing account and assigned number after reinstall
 - Signed in-app updates with download progress and one-click restart
 
-## Install the beta
+## Installation flow (public-paid release)
 
 1. Download [DialDo-0.2.6.dmg](https://github.com/mananshah2254/dialdo-downloads/releases/download/v0.2.6/DialDo-0.2.6.dmg).
 2. Open the DMG and drag **DialDo** into **Applications**.
 3. Open DialDo and continue with Google.
-4. Enter the private invitation access code.
+4. Subscribe through Stripe for $9.99/month, or restore your existing paid subscription by signing into the same Google account.
 5. Enter the phone number allowed to call and choose a spoken PIN.
 6. Claim the personal number offered by DialDo.
 7. Approve Accessibility, Automation, Screen Recording, and any optional file access required for the tasks you want to run.
@@ -336,7 +336,7 @@ npm run dist:mac
 Then verify:
 
 1. The DMG opens and contains `DialDo.app` directly.
-2. A clean Mac can complete Google sign-in, access-code verification, number claim, PIN setup, and permissions.
+2. A clean Mac can complete Google sign-in, paid subscription verification, number claim, PIN setup, and permissions.
 3. Railway `/health` reports the expected production revision and configured providers.
 4. A signed Twilio webhook routes the assigned number to the correct device.
 5. Stripe Checkout, webhook processing, subscription state, and Customer Portal work.

@@ -1,5 +1,7 @@
 # Cost model
 
+> Historical July 2026 estimate. The launch offer below has ended and model prices have changed. Use [September model research](MODEL_RESEARCH.md) for current costs and [public-paid rollout](PUBLIC_PAID_ROLLOUT.md) for the new $9.99/no-trial flow.
+
 Research updated: July 29, 2026. USD, US local numbers, excluding taxes, regulatory fees, carrier surcharges, and human maintenance.
 
 ## Customer price and margin guardrails
@@ -32,7 +34,7 @@ At Stripe's standard US online-card rate of 2.9% + $0.30, a successful $9.99 dom
 | Twilio US local number | $1.15/month | $1.15 |
 | Inbound voice | $0.0085/minute × 60 | $0.51 |
 | Bidirectional Media Streams | $0.0044/minute × 60 | $0.26 |
-| GPT-5.6 Terra | $2.50/M input + $15.00/M output | $1.50 |
+| GPT-5.6 Terra | $2.00/M input + $12.00/M output | $1.20 |
 | Local whisper.cpp + Piper | Open source/local compute | $0.00 API |
 | SQLite, Google APIs, local Chrome, Cloudflare Tunnel | Free tiers/local | $0.00 |
 | **Total** | | **about $3.42/user/month before cloud speech or unusually heavy visual work** |
@@ -43,13 +45,13 @@ The agent makes one Responses API call to define the goal and first action, then
 
 | Model | Input / output per 1M tokens | Per request | 1 user | 10 users | 100 users |
 |---|---:|---:|---:|---:|---:|
-| **GPT-5.6 Terra (recommended default)** | **$2.50 / $15.00** | **$0.0150** | **$1.50** | **$15.00** | **$150.00** |
+| **GPT-5.6 Terra (routine default)** | **$2.00 / $12.00** | **$0.0120** | **$1.20** | **$12.00** | **$120.00** |
 | GPT-5.6 Luna (economy option) | $1.00 / $6.00 | $0.0060 | $0.60 | $6.00 | $60.00 |
 | GPT-5.6 Sol (not selected) | $5.00 / $30.00 | $0.0300 | $3.00 | $30.00 | $300.00 |
 
-These are reasoning/tool-routing costs only. DialDo uses Terra with low reasoning for latency-sensitive live planning and visual actions, medium only for recovery after a failure, and none for the independent visual completion check. Luna remains available for straightforward, lower-cost usage. Local whisper.cpp and Piper add no OpenAI API charge. The cloud configuration uses the stronger `gpt-4o-transcribe` for full commands, PINs, and confirmations so a missed “yes” does not create repeated approval loops. TTS-1 is billed separately. Actual speech cost varies with captured speech, output length, retries, and current provider pricing; use OpenAI's usage dashboard rather than treating the estimates below as an invoice.
+These are reasoning/tool-routing costs only. DialDo uses Terra for routine planning, and routes complex multi-step or visual work to Astra through execution and recovery. Luna remains available for straightforward, lower-cost usage. Local whisper.cpp and Piper add no OpenAI API charge. Cloud calls use GPT-Transcribe for normal commands and the fast configured model for short PIN/approval turns. TTS-1 is billed separately. Actual speech cost varies with captured speech, output length, retries, and current provider pricing; use OpenAI's usage dashboard rather than treating the estimates below as an invoice.
 
-Current web research adds the provider's web-search tool charge plus model tokens. Screenshot-guided UI fallback uses GPT-5.6 Terra image input at high detail for each coordinate-selection step and a low-detail independent verification pass before claiming success, so it can cost materially more than semantic actions and has no honest fixed per-task estimate without the screenshot dimensions and step count. The implementation caps it at 12 visual steps, resizes screenshots to 1152 pixels, and uses it only when semantic tools cannot do the job. Review actual API usage before enabling it broadly.
+Current web research adds the provider's web-search tool charge plus model tokens. Screenshot-guided UI fallback uses GPT-6 Astra image input at high detail for each coordinate-selection step and an independent verification pass before claiming success, so it can cost materially more than semantic actions and has no honest fixed per-task estimate without the screenshot dimensions and step count. The implementation caps it at 12 visual steps, resizes screenshots to 1152 pixels, and uses it only when semantic tools cannot do the job. Review actual API usage before enabling it broadly.
 
 Cloud OpenAI accuracy-first transcription and TTS raise the Terra-floor practical total to roughly $3.87–$4.37/user/month depending on how much the caller and agent talk. Screenshot-heavy visual work is additional. Twilio ConversationRelay replaces the custom speech pipeline but adds $0.07/minute and exceeds the subscription price at the stated 60-minute workload.
 
@@ -73,7 +75,7 @@ The earlier SignalWire floor of about $1.20/user is a carrier-cost comparison, n
 
 - Default to email notifications; US application-to-person SMS may require registration and carrier fees.
 - Keep call recording disabled. This project stores transcripts, not audio.
-- Use GPT-5.6 Terra at low reasoning for live planning, medium only for recovery, and none for visual verification.
+- Use GPT-5.6 Terra at low reasoning for routine planning; GPT-6 Astra owns complex execution, recovery, and visual verification with low/medium reasoning.
 - Cap tool output and transcript context, and use local speech on machines that can sustain it.
 - Set provider spend alerts and maximum call duration in the provider console.
 

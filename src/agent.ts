@@ -218,7 +218,9 @@ export class AgentBrain {
       }))],
       ...(initialPlanning ? { tool_choice: { type: "function", name: "define_goal" } } : advancingGoal ? { tool_choice: { type: "function", name: "advance_goal" } } : {}),
       parallel_tool_calls: false,
-      max_output_tokens: 1400,
+      // Astra needs room for billed reasoning tokens on computer-use and
+      // recovery turns; Terra stays compact for routine calls.
+      max_output_tokens: selectedModel === "gpt-6-astra" ? 3200 : 1400,
       text: { format: { type: "json_schema", name: "voice_decision", strict: true, schema: {
         type: "object", properties: { speech: { type: "string" }, done: { type: "boolean" } }, required: ["speech", "done"], additionalProperties: false
       } } }
@@ -226,13 +228,15 @@ export class AgentBrain {
     const response = await fetch(openAIEndpoint(this.config, "responses"), {
       method: "POST",
       headers: openAIHeaders(this.config, { "content-type": "application/json" }),
-      body: JSON.stringify(body), signal: AbortSignal.timeout(30_000)
+      body: JSON.stringify(body), signal: AbortSignal.timeout(selectedModel === "gpt-6-astra" ? 60_000 : 30_000)
     });
     if (!response.ok) throw new Error(`Agent API error ${response.status}: ${(await response.text()).slice(0, 500)}`);
     const json = await response.json() as {
       output?: Array<Record<string, unknown>>; output_text?: string;
       usage?: { input_tokens?: number; output_tokens?: number };
+      status?: string;
     };
+    if (json.status === "incomplete") throw new Error("Agent response was incomplete; no action was executed.");
     const usage = { inputTokens: json.usage?.input_tokens ?? 0, outputTokens: json.usage?.output_tokens ?? 0 };
     const call = json.output?.find((item) => item.type === "function_call");
     if (call) {

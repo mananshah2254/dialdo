@@ -10,7 +10,8 @@ import { hasOpenAI, openAIEndpoint, openAIHeaders } from "./openai.js";
 export type TranscriptionHints = { previousText?: string; pinMode?: boolean; confirmationMode?: boolean };
 export type TranscriptionResult = { text: string; confidence?: number; rejectedReason?: string };
 
-const TRANSCRIPTION_VOCABULARY = "DialDo, macOS, Chrome, Safari, YouTube, Downloads, Desktop, Documents, PDF, DOCX, XLSX, PowerPoint, Twilio, Google Drive, Gmail, Calendar, Slack, Spotify, Netflix, and filenames such as EAD.pdf";
+const TRANSCRIPTION_VOCABULARY = "DialDo, macOS, Chrome, Safari, YouTube, Downloads, Desktop, Documents, PDF, DOCX, XLSX, PowerPoint, Twilio, Google Drive, Gmail, Calendar, Slack, Spotify, Netflix, WhatsApp, and Discord";
+const UNCERTAINTY_MARKER = /\[(?:inaudible|unintelligible|unclear|noise|music|silence)\]|\b(?:inaudible|unintelligible|unclear)\b/i;
 
 function normalizedText(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -33,6 +34,7 @@ export function cleanTranscription(text: string, prompt = "", confidence?: numbe
   const normalizedPrompt = normalizedText(prompt);
   const normalizedPrevious = normalizedText(previousText);
   if (!normalized) return { text: "", confidence, rejectedReason: "empty" };
+  if (UNCERTAINTY_MARKER.test(clean)) return { text: "", confidence, rejectedReason: "uncertain_audio" };
   if (/^(transform|transcribe|transcription|thanks? for watching|thank you for watching|subtitles?(?: by)?|music|silence|inaudible)$/i.test(normalized)) {
     return { text: "", confidence, rejectedReason: "known_hallucination" };
   }
@@ -48,6 +50,11 @@ export function cleanTranscription(text: string, prompt = "", confidence?: numbe
   }
   if (confidence !== undefined && confidence < 0.22 && normalizedPrevious && normalized === normalizedPrevious) {
     return { text: "", confidence, rejectedReason: "low_confidence_context_echo" };
+  }
+  // A low-confidence long sentence is usually a clipped or noisy call turn;
+  // asking once is safer than executing a guessed recipient, filename, or verb.
+  if (confidence !== undefined && confidence < 0.20 && words.length >= 4) {
+    return { text: "", confidence, rejectedReason: "low_confidence_command" };
   }
   return { text: clean, confidence };
 }
@@ -82,20 +89,33 @@ export class SpeechService {
   async transcribeDetailed(mulaw: Buffer, hints: TranscriptionHints = {}): Promise<TranscriptionResult> {
     const pcm = mulawToPcm(mulaw);
     const wav = pcm16Wav(pcm, 8000);
-    if (this.config.speech.provider === "local") return { text: await this.localTranscribe(wav) };
+    if (this.config.speech.provider === "local") {
+      const localText = await this.localTranscribe(wav);
+      return cleanTranscription(localText, transcriptionPrompt(hints), undefined, hints.previousText);
+    }
     if (!hasOpenAI(this.config)) throw new Error("Cloud transcription is not configured.");
     const prompt = transcriptionPrompt(hints);
     const model = transcriptionModelForHints(this.config, hints);
     const form = new FormData();
     form.append("model", model);
-    form.append("language", "en");
     form.append("prompt", prompt);
     form.append("response_format", "json");
-    form.append("temperature", "0");
-    form.append("include[]", "logprobs");
+    if (model === "gpt-transcribe") {
+      // The newer transcribe endpoint uses a languages array and keywords;
+      // it does not support the legacy language/include/logprobs fields.
+      form.append("languages[]", "en");
+      form.append("keywords[]", "DialDo");
+      form.append("keywords[]", "Downloads");
+      form.append("keywords[]", "WhatsApp");
+      form.append("keywords[]", "Netflix");
+    } else {
+      form.append("language", "en");
+      form.append("temperature", "0");
+      form.append("include[]", "logprobs");
+    }
     form.append("file", new Blob([wav], { type: "audio/wav" }), "utterance.wav");
     const response = await fetch(openAIEndpoint(this.config, "audio/transcriptions"), {
-      method: "POST", headers: openAIHeaders(this.config), body: form, signal: AbortSignal.timeout(30_000)
+      method: "POST", headers: openAIHeaders(this.config), body: form, signal: AbortSignal.timeout(45_000)
     });
     if (!response.ok) throw new Error(`Transcription failed (${response.status}): ${(await response.text()).slice(0, 300)}`);
     const body = await response.json() as { text?: string; logprobs?: Array<{ logprob?: number }> };

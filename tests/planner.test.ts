@@ -59,8 +59,8 @@ describe("planner loop safety", () => {
     expect(decision.toolCall?.name).toBe("visual_computer_task");
     expect(decision.toolCall?.arguments.startUrl).toBe("https://www.netflix.com/search?q=India's%20Got%20Talent");
   });
-  it("uses Terra for complex requests and preserves the economy model for quick requests", () => {
-    expect(initialPlanningModel("Open Chrome and then search Netflix and play the newest episode", "gpt-5.6-luna", config)).toBe("gpt-5.6-terra");
+  it("uses Astra for complex requests and preserves the economy model for quick requests", () => {
+    expect(initialPlanningModel("Open Chrome and then search Netflix and play the newest episode", "gpt-5.6-luna", config)).toBe("gpt-6-astra");
     expect(initialPlanningModel("Open Chrome", "gpt-5.6-luna", config)).toBe("gpt-5.6-luna");
     expect(initialPlanningModel("Open Chrome", "gpt-5.6-terra", config)).toBe("gpt-5.6-terra");
   });
@@ -69,6 +69,8 @@ describe("planner loop safety", () => {
     expect(reasoningEffort("gpt-5.6-terra", "advance")).toBe("low");
     expect(reasoningEffort("gpt-5.6-terra", "recovery")).toBe("medium");
     expect(reasoningEffort("gpt-5.6-terra", "verify")).toBe("none");
+    expect(reasoningEffort("gpt-6-astra", "plan")).toBe("low");
+    expect(reasoningEffort("gpt-6-astra", "recovery")).toBe("medium");
   });
   it("treats reworded YouTube searches as the same action", () => {
     const first = actionFingerprint({ name: "web_search", input: { service: "youtube", query: "YouTube football streams live" } });

@@ -37,11 +37,11 @@ describe("macOS desktop distribution", () => {
     expect(settings).toMatchObject({ onboardingComplete: true, openaiApiKey: "legacy-openai", openaiModel: "gpt-5.6-terra", twilioAuthToken: "legacy-twilio", dashboardToken: "legacy-dashboard" });
   });
 
-  it("migrates a pre-0.2.6 model selection to the new Terra default", () => {
+  it("migrates a pre-0.2.6 model selection while routing computer work to Astra", () => {
     const settings = desktopSettingsFromEnvironment({ OPENAI_MODEL: "gpt-5.4-nano" });
     expect(settings.openaiModel).toBe("gpt-5.6-terra");
-    expect(settings.openaiComputerModel).toBe("gpt-5.6-terra");
-    expect(settings.openaiRecoveryModel).toBe("gpt-5.6-terra");
+    expect(settings.openaiComputerModel).toBe("gpt-6-astra");
+    expect(settings.openaiRecoveryModel).toBe("gpt-6-astra");
   });
 
   it("provides loopback-only guided settings and folder chooser endpoints", async () => {

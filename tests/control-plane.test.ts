@@ -6,16 +6,24 @@ import path from "node:path";
 import { WebSocket } from "ws";
 import { afterEach, describe, expect, it } from "vitest";
 import { createControlPlane } from "../src/control-plane.js";
+import type { ControlPlaneStore } from "../src/control-plane-store.js";
+
+function pair(store: ControlPlaneStore, deviceId: string, deviceToken: string, paid = false) {
+  const state = randomUUID();
+  store.createAuthAttempt({ deviceId, deviceToken, label: "Test Mac", state, codeVerifier: "test" });
+  store.completeAuthAttempt(state, { subject: deviceId, email: "owner@example.com", name: "Owner" });
+  if (paid) store.upsertBillingAccount({ deviceId, subscriptionId: `sub_${deviceId}`, status: "active", currentPeriodEnd: new Date(Date.now() + 86400_000).toISOString(), cancelAtPeriodEnd: false });
+}
 
 let directory = "";
 afterEach(async () => { if (directory) await rm(directory, { recursive: true, force: true }); directory = ""; });
 
 describe("managed control plane", () => {
-  it("enrolls a Mac and accepts only its outbound authenticated relay", async () => {
+  it("pairs a paid Google account and accepts only its outbound authenticated relay", async () => {
     directory = await mkdtemp(path.join(os.tmpdir(), "dialdo-gateway-test-"));
     const enrollmentCode = "test-installation-code"; const deviceId = randomUUID(); const deviceToken = randomBytes(32).toString("hex");
     const created = await createControlPlane({
-      PORT: 8080, CONTROL_PLANE_PUBLIC_URL: "https://voice.example.com", CONTROL_PLANE_DATA_DIR: directory, BILLING_ENABLED: "false",
+      PORT: 8080, CONTROL_PLANE_PUBLIC_URL: "https://voice.example.com", CONTROL_PLANE_DATA_DIR: directory, BILLING_ENABLED: "true",
       CONTROL_PLANE_ENROLLMENT_CODE: enrollmentCode, CONTROL_PLANE_AI_RPM: 10, CONTROL_PLANE_MAX_CALL_SECONDS: 300,
       TWILIO_ACCOUNT_SID: `AC${"a".repeat(32)}`, TWILIO_AUTH_TOKEN: "a".repeat(32), TWILIO_WEBHOOK_AUTH_TOKEN: "b".repeat(32), OPENAI_API_KEY: "sk-test"
     });
@@ -30,9 +38,10 @@ describe("managed control plane", () => {
       expect(health.headers.get("cache-control")).toBe("no-store");
       expect(health.headers.get("x-powered-by")).toBeNull();
       const denied = await fetch(`${origin}/v1/enroll`, { method: "POST", headers: { "content-type": "application/json", "x-enrollment-code": "wrong-code-value" }, body: JSON.stringify({ deviceId, deviceToken, label: "Test Mac" }) });
-      expect(denied.status).toBe(403);
+      expect(denied.status).toBe(410);
       const enrolled = await fetch(`${origin}/v1/enroll`, { method: "POST", headers: { "content-type": "application/json", "x-enrollment-code": enrollmentCode }, body: JSON.stringify({ deviceId, deviceToken, label: "Test Mac" }) });
-      expect(enrolled.status).toBe(201);
+      expect(enrolled.status).toBe(410);
+      pair(created.store, deviceId, deviceToken, true);
       const unauthorized = await fetch(`${origin}/v1/device`); expect(unauthorized.status).toBe(401);
       const unauthorizedAccess = await fetch(`${origin}/v1/access/verify`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: enrollmentCode }) });
       expect(unauthorizedAccess.status).toBe(401);
@@ -56,10 +65,10 @@ describe("managed control plane", () => {
     }
   });
 
-  it("rate-limits repeated invalid access-code attempts", async () => {
+  it("never permits code-based enrollment, even with a valid legacy code", async () => {
     directory = await mkdtemp(path.join(os.tmpdir(), "dialdo-gateway-rate-limit-test-"));
     const created = await createControlPlane({
-      PORT: 8080, CONTROL_PLANE_PUBLIC_URL: "https://voice.example.com", CONTROL_PLANE_DATA_DIR: directory, BILLING_ENABLED: "false",
+      PORT: 8080, CONTROL_PLANE_PUBLIC_URL: "https://voice.example.com", CONTROL_PLANE_DATA_DIR: directory, BILLING_ENABLED: "true",
       CONTROL_PLANE_ENROLLMENT_CODE: "correct-installation-code", CONTROL_PLANE_ACCESS_CODE: "private-invite-code", CONTROL_PLANE_AI_RPM: 10, CONTROL_PLANE_MAX_CALL_SECONDS: 300,
       TWILIO_ACCOUNT_SID: `AC${"a".repeat(32)}`, TWILIO_AUTH_TOKEN: "a".repeat(32), TWILIO_WEBHOOK_AUTH_TOKEN: "b".repeat(32), OPENAI_API_KEY: "sk-test"
     });
@@ -69,21 +78,21 @@ describe("managed control plane", () => {
       const body = JSON.stringify({ deviceId: randomUUID(), deviceToken: randomBytes(32).toString("hex"), label: "Test Mac" });
       for (let attempt = 0; attempt < 5; attempt += 1) {
         const denied = await fetch(`${origin}/v1/enroll`, { method: "POST", headers: { "content-type": "application/json", "x-enrollment-code": `wrong-code-${attempt}` }, body });
-        expect(denied.status).toBe(403);
+        expect(denied.status).toBe(410);
       }
       const limited = await fetch(`${origin}/v1/enroll`, { method: "POST", headers: { "content-type": "application/json", "x-enrollment-code": "another-wrong-code" }, body });
-      expect(limited.status).toBe(429);
-      expect(await limited.json()).toMatchObject({ error: expect.stringContaining("one minute") });
+      expect(limited.status).toBe(410);
+      expect(await limited.json()).toMatchObject({ signInRequired: true });
     } finally {
       await new Promise<void>((resolve) => created.server.close(() => resolve())); created.store.close();
     }
   });
 
-  it("rate-limits incorrect invitation codes after Google sign-in", async () => {
+  it("requires no invitation after Google sign-in but still requires payment", async () => {
     directory = await mkdtemp(path.join(os.tmpdir(), "dialdo-account-access-rate-limit-test-"));
     const deviceId = randomUUID(); const deviceToken = randomBytes(32).toString("hex"); const state = randomBytes(32).toString("base64url");
     const created = await createControlPlane({
-      PORT: 8080, CONTROL_PLANE_PUBLIC_URL: "https://voice.example.com", CONTROL_PLANE_DATA_DIR: directory, BILLING_ENABLED: "false",
+      PORT: 8080, CONTROL_PLANE_PUBLIC_URL: "https://voice.example.com", CONTROL_PLANE_DATA_DIR: directory, BILLING_ENABLED: "true",
       CONTROL_PLANE_ENROLLMENT_CODE: "legacy-enrollment-code", CONTROL_PLANE_ACCESS_CODE: "private-invite-code", CONTROL_PLANE_AI_RPM: 10, CONTROL_PLANE_MAX_CALL_SECONDS: 300,
       TWILIO_ACCOUNT_SID: `AC${"a".repeat(32)}`, TWILIO_AUTH_TOKEN: "a".repeat(32), OPENAI_API_KEY: "sk-test"
     });
@@ -97,14 +106,21 @@ describe("managed control plane", () => {
           method: "POST", headers: { authorization: `Bearer ${deviceId}.${deviceToken}`, "content-type": "application/json" },
           body: JSON.stringify({ code: `wrong-${attempt}` })
         });
-        expect(denied.status).toBe(403);
+        expect(denied.status).toBe(200);
+        expect(await denied.json()).toMatchObject({ approved: true, accessRequired: false, billing: { allowed: false } });
       }
       const limited = await fetch(`${origin}/v1/access/verify`, {
         method: "POST", headers: { authorization: `Bearer ${deviceId}.${deviceToken}`, "content-type": "application/json" },
-        body: JSON.stringify({ code: "private-invite-code" })
+        body: "{}"
       });
-      expect(limited.status).toBe(429);
-      expect(await limited.json()).toMatchObject({ error: expect.stringContaining("one minute") });
+      expect(limited.status).toBe(200);
+      expect(await limited.json()).toMatchObject({ approved: true, billing: { allowed: false } });
+      for (const endpoint of ["/v1/claim-number", "/v1/twilio/messages", "/v1/openai/responses", "/v1/artifacts"]) {
+        const denied = await fetch(`${origin}${endpoint}`, { method: "POST", headers: { authorization: `Bearer ${deviceId}.${deviceToken}`, "content-type": "application/json" }, body: "{}" });
+        expect(denied.status).toBe(402);
+      }
+      const socket = new WebSocket(`ws://127.0.0.1:${port}/v1/device-relay`, { headers: { authorization: `Bearer ${deviceId}.${deviceToken}` } });
+      await new Promise<void>((resolve, reject) => { socket.once("error", () => resolve()); socket.once("open", () => { socket.close(); reject(new Error("Unpaid relay opened")); }); });
     } finally {
       await new Promise<void>((resolve) => created.server.close(() => resolve())); created.store.close();
     }
@@ -119,7 +135,7 @@ describe("managed control plane", () => {
       BILLING_ENABLED: "true", BILLING_FREE_UNTIL: new Date("2020-01-01T00:00:00.000Z"),
       TWILIO_ACCOUNT_SID: `AC${"a".repeat(32)}`, TWILIO_AUTH_TOKEN: "a".repeat(32), OPENAI_API_KEY: "sk-test"
     });
-    created.store.enroll(deviceId, deviceToken, "Unpaid Mac");
+    pair(created.store, deviceId, deviceToken);
     await new Promise<void>((resolve) => created.server.listen(0, "127.0.0.1", resolve));
     const port = (created.server.address() as AddressInfo).port; const origin = `http://127.0.0.1:${port}`;
     try {
@@ -138,7 +154,7 @@ describe("managed control plane", () => {
     directory = await mkdtemp(path.join(os.tmpdir(), "dialdo-gateway-google-auth-test-"));
     const deviceId = randomUUID(); const deviceToken = randomBytes(32).toString("hex");
     const created = await createControlPlane({
-      PORT: 8080, CONTROL_PLANE_PUBLIC_URL: "https://voice.example.com", CONTROL_PLANE_DATA_DIR: directory, BILLING_ENABLED: "false",
+      PORT: 8080, CONTROL_PLANE_PUBLIC_URL: "https://voice.example.com", CONTROL_PLANE_DATA_DIR: directory, BILLING_ENABLED: "true",
       CONTROL_PLANE_ENROLLMENT_CODE: "correct-installation-code", CONTROL_PLANE_ACCESS_CODE: "private-invite-code", CONTROL_PLANE_AI_RPM: 10, CONTROL_PLANE_MAX_CALL_SECONDS: 300,
       GOOGLE_AUTH_CLIENT_ID: "test.apps.googleusercontent.com", GOOGLE_AUTH_CLIENT_SECRET: "test-google-secret",
       TWILIO_ACCOUNT_SID: `AC${"a".repeat(32)}`, TWILIO_AUTH_TOKEN: "a".repeat(32), OPENAI_API_KEY: "sk-test"
@@ -166,15 +182,15 @@ describe("managed control plane", () => {
         headers: { authorization: `Bearer ${deviceId}.${deviceToken}`, "content-type": "application/json" },
         body: "{}"
       });
-      expect(pendingAccess.status).toBe(403);
-      expect(await pendingAccess.json()).toMatchObject({ accessRequired: true });
+      expect(pendingAccess.status).toBe(402);
+      expect(await pendingAccess.json()).toMatchObject({ billing: { allowed: false } });
 
       const wrongAccess = await fetch(`${origin}/v1/access/verify`, {
         method: "POST",
         headers: { authorization: `Bearer ${deviceId}.${deviceToken}`, "content-type": "application/json" },
         body: JSON.stringify({ code: "wrong-code" })
       });
-      expect(wrongAccess.status).toBe(403);
+      expect(wrongAccess.status).toBe(200);
       const approvedAccess = await fetch(`${origin}/v1/access/verify`, {
         method: "POST",
         headers: { authorization: `Bearer ${deviceId}.${deviceToken}`, "content-type": "application/json" },
@@ -182,6 +198,7 @@ describe("managed control plane", () => {
       });
       expect(approvedAccess.status).toBe(200);
       expect(await approvedAccess.json()).toMatchObject({ approved: true, account: { accessApproved: true } });
+      created.store.upsertBillingAccount({ deviceId, subscriptionId: "sub_workspace", status: "active", currentPeriodEnd: new Date(Date.now() + 86400_000).toISOString(), cancelAtPeriodEnd: false });
 
       const workspace = await fetch(`${origin}/v1/google/start`, {
         method: "POST",
@@ -246,7 +263,10 @@ describe("managed control plane", () => {
         status: "active",
         cancel_at_period_end: false,
         metadata: { accountId: account.id, deviceId: oldId },
-        items: { data: [{ current_period_end: Math.floor(new Date("2026-09-16T05:00:00.000Z").getTime() / 1000) }] }
+        // Keep this subscription active relative to the test run date. A fixed
+        // date silently turned this paid-account recovery test into an expired
+        // subscription test after September 2026.
+        items: { data: [{ current_period_end: Math.floor((Date.now() + 30 * 86_400_000) / 1000) }] }
       } }
     };
     const body = JSON.stringify(event);

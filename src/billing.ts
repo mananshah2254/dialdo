@@ -3,11 +3,13 @@ import type { BillingAccount, MonthlyUsage } from "./control-plane-store.js";
 
 export type BillingConfig = {
   enabled: boolean;
+  /** Retained for older deployment configuration; it no longer grants free access. */
   freeUntil: Date;
   monthlyPriceCents: number;
   currency: string;
   graceDays: number;
   maxAiRequests: number;
+  maxAiUsd: number;
   maxSmsMessages: number;
   maxCallMinutes: number;
   stripeSecretKey?: string;
@@ -42,12 +44,13 @@ export function billingEntitlement(account: BillingAccount | undefined, config: 
     currency: config.currency, currentPeriodEnd: account?.currentPeriodEnd, cancelAtPeriodEnd: account?.cancelAtPeriodEnd ?? false
   };
   if (!config.enabled) return { ...common, allowed: true, state: "disabled", message: "Billing is disabled." };
-  if (now < config.freeUntil) return { ...common, allowed: true, state: "launch_free", message: "Free launch access is active." };
-  if (account?.status === "trialing") return { ...common, allowed: true, state: "trialing", message: "Your trial is active." };
   if (account?.status === "active") {
-    const periodEnd = account?.currentPeriodEnd ? new Date(account.currentPeriodEnd) : undefined;
-    const allowed = account?.status === "active" && (!periodEnd || periodEnd > now);
-    return { ...common, allowed, state: allowed ? "active" : "inactive", message: allowed ? "Your subscription is active." : "Your subscription is inactive." };
+    const periodEnd = account.currentPeriodEnd ? Date.parse(account.currentPeriodEnd) : NaN;
+    // Scheduled cancellation retains the already-paid period. Missing or invalid
+    // expiry data must be reconciled with Stripe before it can authorize service.
+    if (Number.isFinite(periodEnd) && periodEnd > now.getTime()) {
+      return { ...common, allowed: true, state: "active", message: "Your subscription is active." };
+    }
   }
   if (account?.status === "past_due") {
     const graceEnd = new Date(new Date(account.statusChangedAt ?? account.updatedAt).getTime() + config.graceDays * 86_400_000);
@@ -62,7 +65,8 @@ export function billingStatus(account: BillingAccount | undefined, usage: Monthl
     hasSubscription: hasManageableSubscription(account),
     configured: Boolean(config.stripeSecretKey && config.stripePriceId && config.stripeWebhookSecret),
     usage,
-    limits: { aiRequests: config.maxAiRequests, smsMessages: config.maxSmsMessages, callMinutes: config.maxCallMinutes },
+    limits: { aiRequests: config.maxAiRequests, aiUsd: config.maxAiUsd, smsMessages: config.maxSmsMessages, callMinutes: config.maxCallMinutes },
+    aiBudget: { limitUsd: config.maxAiUsd, spentUsd: usage.aiEstimatedUsd ?? 0, remainingUsd: Math.max(0, config.maxAiUsd - (usage.aiEstimatedUsd ?? 0)) },
     plan: { name: "DialDo Personal", interval: "month", dedicatedNumber: true }
   };
 }
@@ -90,16 +94,16 @@ export function checkoutBillingAccount(existing: BillingAccount | undefined, inp
   };
 }
 
-async function stripeRequest(config: BillingConfig, path: string, body: URLSearchParams, idempotencyKey?: string) {
+async function stripeRequest(config: BillingConfig, path: string, body?: URLSearchParams, idempotencyKey?: string) {
   if (!config.stripeSecretKey) throw Object.assign(new Error("Stripe is not configured yet."), { statusCode: 503 });
   const response = await fetch(`https://api.stripe.com/v1/${path}`, {
-    method: "POST",
+    method: body ? "POST" : "GET",
     headers: {
       authorization: `Basic ${Buffer.from(`${config.stripeSecretKey}:`).toString("base64")}`,
-      "content-type": "application/x-www-form-urlencoded",
-      ...(idempotencyKey ? { "idempotency-key": idempotencyKey } : {})
+      ...(body ? { "content-type": "application/x-www-form-urlencoded" } : {}),
+      ...(body && idempotencyKey ? { "idempotency-key": idempotencyKey } : {})
     },
-    body,
+    ...(body ? { body } : {}),
     signal: AbortSignal.timeout(30_000)
   });
   const result = await response.json() as Record<string, unknown>;
@@ -110,31 +114,70 @@ async function stripeRequest(config: BillingConfig, path: string, body: URLSearc
   return result;
 }
 
-export async function createCheckoutSession(config: BillingConfig, input: { deviceId: string; accountId?: string; account?: BillingAccount; email?: string }) {
+export type CheckoutAttempt = {
+  id: string;
+  createdAt: string;
+  deviceId: string;
+  email?: string;
+  customerId?: string;
+  priceId?: string;
+};
+
+async function validateCheckoutPrice(config: BillingConfig) {
+  const price = await stripeRequest(config, `prices/${encodeURIComponent(config.stripePriceId!)}`);
+  const recurring = price.recurring as Record<string, unknown> | undefined;
+  if (
+    price.id !== config.stripePriceId || price.active !== true || price.type !== "recurring"
+    || config.currency.toLowerCase() !== "usd" || price.currency !== "usd"
+    || price.unit_amount !== config.monthlyPriceCents || price.billing_scheme !== "per_unit"
+    || recurring?.interval !== "month" || recurring.interval_count !== 1 || recurring.usage_type !== "licensed"
+    || Number(recurring.trial_period_days ?? 0) !== 0 || price.transform_quantity != null
+  ) {
+    throw Object.assign(new Error(`The Stripe price must be an active ${formatMonthlyPrice(config)} USD monthly subscription without a trial. Contact DialDo support.`), { statusCode: 503 });
+  }
+}
+
+export async function createCheckoutSession(config: BillingConfig, input: {
+  deviceId: string; accountId?: string; account?: BillingAccount; email?: string; checkoutAttempt?: CheckoutAttempt;
+}) {
   if (!config.stripePriceId) throw Object.assign(new Error("The Stripe price is not configured yet."), { statusCode: 503 });
+  const attempt: CheckoutAttempt = input.checkoutAttempt ?? {
+    id: randomUUID(), createdAt: new Date().toISOString(), deviceId: input.deviceId,
+    email: input.email, customerId: input.account?.customerId, priceId: config.stripePriceId
+  };
+  if (attempt.priceId && attempt.priceId !== config.stripePriceId) {
+    throw Object.assign(new Error("The subscription price changed. Start a new checkout attempt."), { statusCode: 409 });
+  }
+  const createdAt = Date.parse(attempt.createdAt);
+  const expiresAt = Math.floor(createdAt / 1000) + 31 * 60;
+  if (!attempt.id || !Number.isFinite(createdAt) || expiresAt <= Math.floor(Date.now() / 1000)) {
+    throw Object.assign(new Error("This checkout attempt has expired. Start a new checkout attempt."), { statusCode: 409 });
+  }
+  await validateCheckoutPrice(config);
   const body = new URLSearchParams({
     mode: "subscription",
     "line_items[0][price]": config.stripePriceId,
     "line_items[0][quantity]": "1",
-    client_reference_id: input.accountId ?? input.deviceId,
-    "metadata[deviceId]": input.deviceId,
-    "subscription_data[metadata][deviceId]": input.deviceId,
+    client_reference_id: input.accountId ?? attempt.deviceId,
+    "metadata[deviceId]": attempt.deviceId,
+    "subscription_data[metadata][deviceId]": attempt.deviceId,
     success_url: `${config.publicUrl}/billing/success?session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${config.publicUrl}/billing/cancel`,
-    allow_promotion_codes: "true",
+    expires_at: String(expiresAt),
+    allow_promotion_codes: "false",
     payment_method_collection: "always"
   });
   if (input.accountId) {
     body.set("metadata[accountId]", input.accountId);
     body.set("subscription_data[metadata][accountId]", input.accountId);
   }
-  if (input.account?.customerId) body.set("customer", input.account.customerId);
-  else if (input.email) body.set("customer_email", input.email);
-  const trialEnd = Math.floor(config.freeUntil.getTime() / 1000);
-  if (config.freeUntil.getTime() - Date.now() > 48 * 60 * 60_000) body.set("subscription_data[trial_end]", String(trialEnd));
-  const session = await stripeRequest(config, "checkout/sessions", body, `checkout-${input.deviceId}-${randomUUID()}`);
+  // Captured customer and device fields must remain identical across retries,
+  // including after a reinstall or a billing webhook changes local state.
+  if (attempt.customerId) body.set("customer", attempt.customerId);
+  else if (attempt.email) body.set("customer_email", attempt.email);
+  const session = await stripeRequest(config, "checkout/sessions", body, `checkout-${attempt.id}`);
   if (!session.url) throw Object.assign(new Error("Stripe did not return a checkout link."), { statusCode: 502 });
-  return { url: String(session.url), sessionId: String(session.id) };
+  return { url: String(session.url), sessionId: String(session.id), expiresAt: new Date(expiresAt * 1000).toISOString() };
 }
 
 export async function createPortalSession(config: BillingConfig, account: BillingAccount | undefined) {

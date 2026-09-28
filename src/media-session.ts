@@ -19,13 +19,17 @@ export class MediaSession {
   private speaking = false;
   private queued = false;
   private interruptVoicedMs = 0;
+  private unclearTurns = 0;
+  private maxDurationReached = false;
   private ended = false;
   private pendingMark?: { name: string; resolve: () => void; timer: NodeJS.Timeout };
   private readonly maxChunks = 1500;
   private readonly preRollChunks = 18;
   private readonly speechStartMs = 100;
-  private readonly speechStopSilenceMs = 420;
-  private readonly confirmationStopSilenceMs = 220;
+  // Phone callers pause between words more than a microphone user. Waiting a
+  // little longer prevents clipped commands while remaining responsive.
+  private readonly speechStopSilenceMs = 700;
+  private readonly confirmationStopSilenceMs = 320;
   private readonly interruptStartMs = 180;
 
   constructor(private ws: { readyState: number; send(data: string): void; close?(code?: number, reason?: string): void }, private store: TaskStore, private orchestrator: Orchestrator, private speech: SpeechService) {}
@@ -95,6 +99,7 @@ export class MediaSession {
     }
 
     if (this.chunks.length < this.maxChunks) this.chunks.push(chunk);
+    if (this.chunks.length >= this.maxChunks) this.maxDurationReached = true;
     if (voiced) { this.voicedMs += 20; this.silenceMs = 0; }
     else this.silenceMs += 20;
     const task = this.store.get(this.taskId);
@@ -106,22 +111,44 @@ export class MediaSession {
     if (this.busy) { this.queued = true; return; }
     this.busy = true;
     const audio = Buffer.concat(this.chunks);
+    const truncated = this.maxDurationReached;
     this.chunks = []; this.preRoll = []; this.utteranceActive = false; this.candidateVoicedMs = 0;
-    this.voicedMs = 0; this.silenceMs = 0; this.interruptVoicedMs = 0;
+    this.voicedMs = 0; this.silenceMs = 0; this.interruptVoicedMs = 0; this.maxDurationReached = false;
     try {
       const task = this.store.get(this.taskId);
       if (!task) return;
       const previousText = [...task.transcript].reverse().find((line) => line.speaker === "caller" && line.text !== "[PIN REDACTED]")?.text;
-      const transcript = await this.speech.transcribe(audio, {
+      if (truncated) {
+        this.unclearTurns += 1;
+        await this.play(await this.speech.synthesize("That request was too long to capture safely. Please say it in shorter sentences."));
+        if (this.unclearTurns >= 3) this.endCall("Repeatedly truncated audio");
+        return;
+      }
+      const detailed = (this.speech as SpeechService & { transcribeDetailed?: (audio: Buffer, hints: Record<string, boolean | string | undefined>) => Promise<{ text: string; rejectedReason?: string }> }).transcribeDetailed;
+      const transcriptResult = typeof detailed === "function"
+        ? await detailed.call(this.speech, audio, {
+          previousText: task.status === "awaiting_confirmation" ? undefined : previousText,
+          pinMode: task.status === "authenticating",
+          confirmationMode: task.status === "awaiting_confirmation"
+        })
+        : { text: await this.speech.transcribe(audio, {
         previousText: task.status === "awaiting_confirmation" ? undefined : previousText,
         pinMode: task.status === "authenticating",
         confirmationMode: task.status === "awaiting_confirmation"
-      });
+      }) };
+      const transcript = transcriptResult.text;
       if (!transcript) {
-        logger.info({ taskId: this.taskId, audioMs: Math.round(audio.length / 8) }, "phone utterance rejected as empty or unreliable");
+        this.unclearTurns += 1;
+        logger.info({ taskId: this.taskId, audioMs: Math.round(audio.length / 8), rejectedReason: transcriptResult.rejectedReason }, "phone utterance rejected as empty or unreliable");
+        if (this.unclearTurns >= 3) {
+          await this.play(await this.speech.synthesize("I still can't hear that clearly. Please call again from a quieter place."), true);
+          this.endCall("Repeatedly unclear audio");
+          return;
+        }
         await this.play(await this.speech.synthesize("I didn't catch that. Please say it once more."));
         return;
       }
+      this.unclearTurns = 0;
       const reply = await this.orchestrator.handle(task, transcript, async (progress) => this.play(await this.speech.synthesize(progress)));
       const terminal = shouldEndCall(task);
       await this.play(await this.speech.synthesize(reply), terminal);

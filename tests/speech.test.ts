@@ -20,7 +20,7 @@ describe("phone transcription cleanup", () => {
   });
 
   it("uses accuracy-first transcription for commands, PINs, and confirmations", () => {
-    expect(transcriptionModelForHints(config, {})).toBe("gpt-4o-transcribe");
+    expect(transcriptionModelForHints(config, {})).toBe("gpt-transcribe");
     expect(transcriptionModelForHints(config, { pinMode: true })).toBe("gpt-4o-transcribe");
     expect(transcriptionModelForHints(config, { confirmationMode: true })).toBe("gpt-4o-transcribe");
   });

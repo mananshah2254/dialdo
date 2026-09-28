@@ -59,7 +59,7 @@ Use action=done with outcome=blocked or needs_clarification and a concise summar
         { type: "input_text", text: `Goal: ${goal}\nRecent actions:\n${history.slice(-8).join("\n") || "None"}\nInspect the screenshot and choose the next action.` },
         { type: "input_image", image_url: `data:image/png;base64,${screenshot.toString("base64")}`, detail: "high" }
       ] }],
-      max_output_tokens: 500,
+      max_output_tokens: config.openai.computerModel === "gpt-6-astra" ? 2200 : 500,
       text: { format: { type: "json_schema", name: "desktop_action", strict: true, schema: {
         type: "object", additionalProperties: false,
         properties: {
@@ -75,7 +75,8 @@ Use action=done with outcome=blocked or needs_clarification and a concise summar
     }), signal: AbortSignal.timeout(45_000)
   });
   if (!response.ok) throw new Error(`Visual control model failed (${response.status}): ${(await response.text()).slice(0, 400)}`);
-  const json = await response.json() as { output_text?: string; usage?: { input_tokens?: number; output_tokens?: number } };
+  const json = await response.json() as { output_text?: string; status?: string; usage?: { input_tokens?: number; output_tokens?: number } };
+  if (json.status === "incomplete") throw new Error("Visual control response was incomplete; no click was executed.");
   return { decision: JSON.parse(responseText(json) || "{}") as VisualDecision, usage: json.usage };
 }
 
@@ -99,7 +100,7 @@ An ordinary entertainment profile chooser is incomplete, not blocked. Use blocke
         { type: "input_text", text: `Goal: ${goal}\nActions taken:\n${history.slice(-10).join("\n") || "None"}\nVerify the current visible outcome.` },
         { type: "input_image", image_url: `data:image/png;base64,${screenshot.toString("base64")}`, detail: "low" }
       ] }],
-      max_output_tokens: 400,
+      max_output_tokens: config.openai.computerModel === "gpt-6-astra" ? 1200 : 400,
       text: { format: { type: "json_schema", name: "completion_check", strict: true, schema: {
         type: "object", additionalProperties: false,
         properties: {
@@ -110,7 +111,8 @@ An ordinary entertainment profile chooser is incomplete, not blocked. Use blocke
     }), signal: AbortSignal.timeout(45_000)
   });
   if (!response.ok) throw new Error(`Visual verification failed (${response.status}): ${(await response.text()).slice(0, 400)}`);
-  const json = await response.json() as { output_text?: string; usage?: { input_tokens?: number; output_tokens?: number } };
+  const json = await response.json() as { output_text?: string; status?: string; usage?: { input_tokens?: number; output_tokens?: number } };
+  if (json.status === "incomplete") throw new Error("Visual verification response was incomplete.");
   return { check: JSON.parse(responseText(json) || "{}") as CompletionCheck, usage: json.usage };
 }
 

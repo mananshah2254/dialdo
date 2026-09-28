@@ -17,21 +17,25 @@ import {
 import { ControlPlaneStore } from "./control-plane-store.js";
 import { billingEntitlement, billingStatus, checkoutBillingAccount, createCheckoutSession, createPortalSession, formatMonthlyPrice, hasManageableSubscription, linkStripeCustomerToAccount, subscriptionPeriodEnd, verifyStripeWebhook, type BillingConfig } from "./billing.js";
 import { logger } from "./logger.js";
+import { estimateOpenAiCost } from "./cost.js";
 
 const environmentSchema = z.object({
   PORT: z.coerce.number().default(8080),
   CONTROL_PLANE_PUBLIC_URL: z.string().url(),
   CONTROL_PLANE_DATA_DIR: z.string().default("./control-plane-data"),
-  CONTROL_PLANE_ENROLLMENT_CODE: z.string().min(12),
-  CONTROL_PLANE_ACCESS_CODE: z.string().min(4).max(128).optional(),
+  // Obsolete codes are accepted only so existing deployments can roll forward.
+  // They never grant account access or enable legacy device enrollment.
+  CONTROL_PLANE_ENROLLMENT_CODE: z.string().optional(),
+  CONTROL_PLANE_ACCESS_CODE: z.string().optional(),
   CONTROL_PLANE_AI_RPM: z.coerce.number().int().min(1).max(600).default(60),
   CONTROL_PLANE_MAX_CALL_SECONDS: z.coerce.number().int().min(60).max(7200).default(900),
-  BILLING_ENABLED: z.enum(["true", "false"]).default("true"),
+  BILLING_ENABLED: z.literal("true").default("true"),
   BILLING_FREE_UNTIL: z.coerce.date().default(new Date("2026-08-16T05:00:00.000Z")),
-  BILLING_MONTHLY_PRICE_CENTS: z.coerce.number().int().min(50).default(999),
-  BILLING_CURRENCY: z.string().length(3).default("usd"),
-  BILLING_GRACE_DAYS: z.coerce.number().int().min(0).max(30).default(3),
+  BILLING_MONTHLY_PRICE_CENTS: z.coerce.number().pipe(z.literal(999)).default(999),
+  BILLING_CURRENCY: z.literal("usd").default("usd"),
+  BILLING_GRACE_DAYS: z.coerce.number().int().min(0).max(0).default(0),
   BILLING_MAX_AI_REQUESTS: z.coerce.number().int().min(1).default(1000),
+  BILLING_MAX_AI_USD: z.coerce.number().positive().max(100).default(3),
   BILLING_MAX_SMS_MESSAGES: z.coerce.number().int().min(1).default(50),
   BILLING_MAX_CALL_MINUTES: z.coerce.number().int().min(1).default(60),
   STRIPE_SECRET_KEY: z.string().startsWith("sk_").optional(),
@@ -71,6 +75,29 @@ function wsBase(publicUrl: string) { return publicUrl.replace(/^http/i, "ws").re
 function xmlEscape(value: string) { return value.replace(/[<>&"']/g, (char) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[char]!); }
 function areaCodeOf(phone: string) { const digits = phone.replace(/\D/g, ""); return digits.length === 11 && digits.startsWith("1") ? digits.slice(1, 4) : ""; }
 
+function estimatedProxyCost(target: string, body: Buffer, contentType: string | undefined) {
+  if (target === "responses") {
+    try {
+      const payload = JSON.parse(body.toString("utf8")) as Record<string, unknown>;
+      const model = String(payload.model ?? "");
+      const inputTokens = Math.ceil(JSON.stringify(payload).length / 4);
+      const requestedOutput = Number(payload.max_output_tokens ?? 1400);
+      const outputTokens = Math.min(8192, Math.max(64, Number.isFinite(requestedOutput) ? requestedOutput : 1400));
+      return { model, cost: estimateOpenAiCost(model, inputTokens, outputTokens) };
+    } catch { return { model: "", cost: 0 }; }
+  }
+  if (target === "audio/speech") {
+    try {
+      const payload = JSON.parse(body.toString("utf8")) as Record<string, unknown>;
+      return { model: String(payload.model ?? "tts-1"), cost: String(payload.input ?? "").length * 15 / 1_000_000 };
+    } catch { return { model: "tts-1", cost: 0 }; }
+  }
+  // Multipart length is not a reliable duration, so reserve a small safe
+  // floor. The response is settled to the actual model usage when available.
+  const model = body.toString("utf8").match(/name="model"\r?\n\r?\n([^\r\n]+)/)?.[1]?.trim() ?? "gpt-transcribe";
+  return { model, cost: contentType?.includes("multipart") ? 0.01 : 0 };
+}
+
 export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | ControlPlaneOptions = process.env) {
   const options = environmentSchema.parse(rawOptions);
   const publicUrl = options.CONTROL_PLANE_PUBLIC_URL.replace(/\/$/, "");
@@ -78,7 +105,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
   const billing: BillingConfig = {
     enabled: options.BILLING_ENABLED === "true", freeUntil: options.BILLING_FREE_UNTIL,
     monthlyPriceCents: options.BILLING_MONTHLY_PRICE_CENTS, currency: options.BILLING_CURRENCY,
-    graceDays: options.BILLING_GRACE_DAYS, maxAiRequests: options.BILLING_MAX_AI_REQUESTS,
+    graceDays: options.BILLING_GRACE_DAYS, maxAiRequests: options.BILLING_MAX_AI_REQUESTS, maxAiUsd: options.BILLING_MAX_AI_USD,
     maxSmsMessages: options.BILLING_MAX_SMS_MESSAGES, maxCallMinutes: options.BILLING_MAX_CALL_MINUTES,
     stripeSecretKey: options.STRIPE_SECRET_KEY, stripePriceId: options.STRIPE_PRICE_ID,
     stripeWebhookSecret: options.STRIPE_WEBHOOK_SECRET, publicUrl
@@ -103,9 +130,10 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
   });
   const devices = new Map<string, WebSocket>(); const calls = new Map<string, CallConnection>();
   const requestTimes = new Map<string, number[]>();
+  // Single-process reservation closes the race where two simultaneous calls
+  // both pass the $3 preflight before either provider response is recorded.
+  const aiReservations = new Map<string, number>();
   const messageTimes = new Map<string, number[]>();
-  const enrollmentFailures = new Map<string, number[]>();
-  const accessFailures = new Map<string, number[]>();
   const authStarts = new Map<string, number[]>();
   const workspaceAttempts = new Map<string, WorkspaceAuthAttempt>();
   const workspaceStates = new Map<string, string>();
@@ -123,7 +151,6 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     return result;
   };
   const artifactFolder = path.join(path.resolve(options.CONTROL_PLANE_DATA_DIR), "artifacts");
-  const accountAccessCode = options.CONTROL_PLANE_ACCESS_CODE ?? options.CONTROL_PLANE_ENROLLMENT_CODE;
 
   const entitlementFor = (deviceId: string) => billingEntitlement(store.getBillingAccount(deviceId), billing);
   const billingPayload = (deviceId: string) => billingStatus(store.getBillingAccount(deviceId), store.getMonthlyUsage(deviceId), billing);
@@ -139,7 +166,10 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     billingConfigured: Boolean(billing.stripeSecretKey && billing.stripePriceId && billing.stripeWebhookSecret),
     googleAuthConfigured: Boolean(googleAuth.clientId && googleAuth.clientSecret),
     googleWorkspaceConfigured: Boolean(googleAuth.clientId && googleAuth.clientSecret),
-    accessCodeConfigured: Boolean(accountAccessCode),
+    accessCodeConfigured: false,
+    accessRequired: false,
+    publicSignup: true,
+    subscriptionRequired: true,
     ...(process.env.RAILWAY_GIT_COMMIT_SHA ? { revision: process.env.RAILWAY_GIT_COMMIT_SHA.slice(0, 7) } : {})
   }));
 
@@ -189,7 +219,10 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     }
   });
 
-  app.get("/billing/success", (_req, res) => res.type("html").send("<!doctype html><meta charset=utf-8><title>DialDo activated</title><style>body{font:18px system-ui;background:#07100d;color:#eafff4;display:grid;place-items:center;min-height:100vh}main{max-width:560px;padding:40px;text-align:center}h1{color:#baff31}</style><main><h1>DialDo is activated</h1><p>Your subscription is ready. Return to the DialDo app and continue setup.</p></main>"));
+  app.get("/billing/success", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    return res.type("html").send("<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width\"><title>Return to DialDo</title><style>body{font:18px system-ui;background:#07100d;color:#eafff4;display:grid;place-items:center;min-height:100vh}main{max-width:560px;padding:40px;text-align:center}h1{color:#baff31}</style><main><h1>Return to DialDo</h1><p>The app will check your payment securely with the service before enabling your subscription. This can take a few moments.</p><p>Seeing this page alone does not confirm payment or activate an account.</p></main>");
+  });
   app.get("/billing/cancel", (_req, res) => res.type("html").send("<!doctype html><meta charset=utf-8><title>Checkout canceled</title><style>body{font:18px system-ui;background:#07100d;color:#eafff4;display:grid;place-items:center;min-height:100vh}main{max-width:560px;padding:40px;text-align:center}</style><main><h1>Checkout canceled</h1><p>No payment was made. Return to DialDo whenever you are ready.</p></main>"));
   const legalPage = (title: string, sections: Array<[string, string]>) => `<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width"><title>${xmlEscape(title)} · DialDo</title><style>body{font:16px/1.65 system-ui;background:#f3f0e9;color:#181713;margin:0}main{max-width:760px;margin:50px auto;padding:42px;background:#fffdf8;border:1px solid #d8d2c7;border-radius:24px}h1{font-size:36px;margin:0 0 8px}h2{font-size:18px;margin:28px 0 7px}p{color:#5f594f}small{color:#81796d}a{color:#5b4cdd}@media(max-width:820px){main{margin:0;border:0;border-radius:0;padding:28px}}</style></head><body><main><small>Effective July 27, 2026</small><h1>${xmlEscape(title)}</h1>${sections.map(([heading, body]) => `<h2>${xmlEscape(heading)}</h2><p>${xmlEscape(body)}</p>`).join("")}<p><a href="/health">DialDo service status</a></p></main></body></html>`;
   app.get("/privacy", (_req, res) => res.type("html").send(legalPage("Privacy Notice", [
@@ -201,7 +234,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
   ])));
   app.get("/terms", (_req, res) => res.type("html").send(legalPage("Terms of Service", [
     ["The service", "DialDo provides a voice-controlled Mac agent, one active paired Mac, and one personal phone number per DialDo Personal account. Availability depends on the Mac being powered on, awake, online, logged in, and granted the necessary Apple permissions."],
-    ["Pricing", `Launch access is free through August 15, 2026 in America/Chicago. DialDo Personal is ${formatMonthlyPrice(billing)} per month afterward, plus any clearly disclosed taxes. It includes one active paired Mac, one dedicated number, and the usage allowances shown before checkout. A card is charged only after the user separately completes Stripe Checkout.`],
+    ["Pricing", `DialDo Personal requires a paid ${formatMonthlyPrice(billing)} monthly subscription, plus any clearly disclosed taxes. There is no free trial. It includes one active paired Mac, one dedicated number, and the usage allowances shown before checkout. Your subscription renews monthly until canceled through Manage billing. A scheduled cancellation keeps access through the paid period; failed or expired payments stop access.`],
     ["Acceptable use", "Do not use DialDo to access another person’s computer or accounts without permission, violate law, evade security controls, send abuse or spam, or perform safety-critical actions where an automation mistake could cause harm."],
     ["Automation limitations", "Speech recognition, AI planning, browser automation, and computer control can misunderstand instructions or fail when interfaces, permissions, connectivity, or account sessions change. Review important results and keep backups."],
     ["Account security", "You are responsible for protecting your Google account, allowed caller number, spoken PIN, Mac login, and any connected provider accounts. Signing into a replacement Mac moves the DialDo seat and number away from the previous Mac."]
@@ -217,7 +250,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
 
   app.post("/v1/artifacts", express.raw({ type: ["image/png", "image/jpeg"], limit: "10mb" }), async (req, res) => {
     const deviceId = store.authenticate(bearer(req.header("authorization"))); if (!deviceId) return res.status(401).json({ error: "Invalid device credential." });
-    if (!store.hasApprovedAccess(deviceId)) return res.status(403).json({ error: "Enter your DialDo access code in the Mac app to continue." });
+    if (!store.hasApprovedAccess(deviceId)) return res.status(403).json({ error: "Sign in with Google in the DialDo Mac app to continue.", signInRequired: true });
     if (!requireEntitlement(deviceId, res)) return;
     if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: "An image is required." });
     await mkdir(artifactFolder, { recursive: true, mode: 0o700 });
@@ -234,32 +267,46 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
   app.post(["/v1/openai/responses", "/v1/openai/audio/transcriptions", "/v1/openai/audio/speech"], express.raw({ type: () => true, limit: "50mb" }), async (req, res) => {
     const deviceId = store.authenticate(bearer(req.header("authorization")));
     if (!deviceId) return res.status(401).json({ error: "Invalid device credential." });
-    if (!store.hasApprovedAccess(deviceId)) return res.status(403).json({ error: "Enter your DialDo access code in the Mac app to continue." });
+    if (!store.hasApprovedAccess(deviceId)) return res.status(403).json({ error: "Sign in with Google in the DialDo Mac app to continue.", signInRequired: true });
     if (!requireEntitlement(deviceId, res)) return;
     const usage = store.getMonthlyUsage(deviceId);
     if (usage.aiRequests >= billing.maxAiRequests) return res.status(429).json({ error: "Monthly AI request allowance reached.", billing: billingPayload(deviceId) });
     const target = req.path.replace(/^\/v1\/openai\//, "");
+    const rawRequestBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body ?? "");
+    const estimate = estimatedProxyCost(target, rawRequestBody, req.header("content-type"));
+    const reserved = aiReservations.get(deviceId) ?? 0;
+    if ((usage.aiEstimatedUsd ?? 0) + reserved + estimate.cost > billing.maxAiUsd) {
+      return res.status(429).json({ error: "Monthly AI budget reached. DialDo paused new AI work until your allowance resets.", code: "AI_BUDGET_EXCEEDED", billing: billingPayload(deviceId) });
+    }
+    aiReservations.set(deviceId, reserved + estimate.cost);
     const now = Date.now(); const recent = (requestTimes.get(deviceId) ?? []).filter((time) => now - time < 60_000);
     if (recent.length >= options.CONTROL_PLANE_AI_RPM) return res.status(429).json({ error: "Device AI request limit reached. Try again shortly." });
     recent.push(now); requestTimes.set(deviceId, recent);
     store.incrementMonthlyUsage(deviceId, "ai_requests");
     try {
-      let requestBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body ?? "");
+      let requestBody = rawRequestBody;
       if (target === "responses") {
         const payload = JSON.parse(requestBody.toString("utf8")) as Record<string, unknown>;
-        const allowedModels = new Set(["gpt-5-nano", "gpt-5.4-nano", "gpt-5.4-mini", "gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol"]);
+        const allowedModels = new Set(["gpt-5-nano", "gpt-5.4-nano", "gpt-5.4-mini", "gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-6-astra"]);
         if (!allowedModels.has(String(payload.model ?? ""))) return res.status(400).json({ error: "This model is not enabled for managed devices." });
         if (Array.isArray(payload.tools) && payload.tools.some((tool) => {
           const type = tool && typeof tool === "object" ? String((tool as Record<string, unknown>).type ?? "") : "";
           return !["function", "web_search"].includes(type);
         })) return res.status(400).json({ error: "A requested hosted tool is not enabled for managed devices." });
         payload.store = false; payload.background = false;
-        payload.max_output_tokens = Math.min(8192, Math.max(64, Number(payload.max_output_tokens ?? 4096)));
+        const requestedOutput = Number(payload.max_output_tokens ?? 4096);
+        payload.max_output_tokens = Math.min(8192, Math.max(64, Number.isFinite(requestedOutput) ? requestedOutput : 4096));
         requestBody = Buffer.from(JSON.stringify(payload));
       } else if (target === "audio/speech") {
         const payload = JSON.parse(requestBody.toString("utf8")) as Record<string, unknown>;
         if (payload.model !== "tts-1") return res.status(400).json({ error: "This speech model is not enabled for managed devices." });
         if (String(payload.input ?? "").length > 4096) return res.status(400).json({ error: "Speech output is too long." });
+      } else if (target === "audio/transcriptions") {
+        const modelMatch = requestBody.toString("utf8").match(/name="model"\r?\n\r?\n([^\r\n]+)/);
+        const model = modelMatch?.[1]?.trim() ?? "";
+        if (!new Set(["gpt-transcribe", "gpt-4o-transcribe", "gpt-4o-mini-transcribe"]).has(model)) {
+          return res.status(400).json({ error: "This transcription model is not enabled for managed devices." });
+        }
       }
       const response = await fetch(`https://api.openai.com/v1/${target}`, {
         method: "POST",
@@ -267,12 +314,32 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
         body: new Uint8Array(requestBody),
         signal: AbortSignal.timeout(target === "responses" ? 120_000 : 45_000)
       });
+      const responseBytes = Buffer.from(await response.arrayBuffer());
+      if (response.ok) {
+        let actualCost = estimate.cost;
+        if (target === "responses") {
+          try {
+            const result = JSON.parse(responseBytes.toString("utf8")) as { usage?: { input_tokens?: number; output_tokens?: number }; model?: string };
+            actualCost = estimateOpenAiCost(String(result.model ?? estimate.model), Number(result.usage?.input_tokens ?? 0), Number(result.usage?.output_tokens ?? 0)) || estimate.cost;
+          } catch { /* keep the conservative preflight estimate */ }
+        } else if (target === "audio/transcriptions") {
+          try {
+            const result = JSON.parse(responseBytes.toString("utf8")) as { usage?: { seconds?: number; type?: string } };
+            const seconds = Number(result.usage?.seconds);
+            if (Number.isFinite(seconds) && seconds > 0) actualCost = seconds / 60 * (estimate.model === "gpt-transcribe" ? 0.0045 : 0.006);
+          } catch { /* keep the conservative floor */ }
+        }
+        store.recordAiSpend(deviceId, actualCost);
+      }
       res.status(response.status);
       for (const name of ["content-type", "openai-request-id", "x-request-id"]) { const value = response.headers.get(name); if (value) res.setHeader(name, value); }
-      return res.send(Buffer.from(await response.arrayBuffer()));
+      return res.send(responseBytes);
     } catch (error) {
       logger.error({ err: error, deviceId, target }, "managed OpenAI proxy failed");
       return res.status(502).json({ error: "The managed AI service is temporarily unavailable." });
+    } finally {
+      const remaining = (aiReservations.get(deviceId) ?? 0) - estimate.cost;
+      if (remaining > 0.0000001) aiReservations.set(deviceId, remaining); else aiReservations.delete(deviceId);
     }
   });
 
@@ -333,9 +400,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
       for (const [deviceId, socket] of devices) {
         if (deviceId !== activeDevice && store.getDevice(deviceId)?.accountId === account.id) socket.close(4001, "This DialDo account moved to another Mac");
       }
-      return page("You’re signed in", account.accessApproved
-        ? "Return to DialDo. Your account, number, and subscription are connected."
-        : "Return to DialDo and enter your access code to finish activating the account.", true);
+      return page("You’re signed in", "Return to DialDo. Your Google account is connected. The app will restore your existing subscription or guide you through payment and Mac setup.", true);
     } catch (error) {
       logger.error({ err: error }, "Google account sign-in failed");
       store.failAuthAttempt(state, "Google sign-in could not be completed. Try again.");
@@ -350,19 +415,9 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     return res.json(status);
   });
 
-  app.post("/v1/enroll", (req, res) => {
-    const source = req.header("cf-connecting-ip") || req.socket.remoteAddress || "unknown";
-    const now = Date.now(); const recentFailures = (enrollmentFailures.get(source) ?? []).filter((time) => now - time < 60_000);
-    if (recentFailures.length >= 5) return res.status(429).json({ error: "Too many invalid access-code attempts. Wait one minute and try again." });
-    if (!safeEqual(req.header("x-enrollment-code") ?? "", options.CONTROL_PLANE_ENROLLMENT_CODE)) {
-      recentFailures.push(now); enrollmentFailures.set(source, recentFailures);
-      return res.status(403).json({ error: "Invalid access code." });
-    }
-    enrollmentFailures.delete(source);
-    const input = z.object({ deviceId: z.string().uuid(), deviceToken: z.string().min(32).max(256), label: z.string().trim().min(1).max(100) }).parse(req.body);
-    const device = store.enroll(input.deviceId, input.deviceToken, input.label);
-    return res.status(201).json({ deviceId: device.id, enrolled: true });
-  });
+  app.post("/v1/enroll", (_req, res) => res.status(410).json({
+    error: "Code-based enrollment has ended. Update DialDo and sign in with Google.", signInRequired: true
+  }));
 
   const requireDevice: express.RequestHandler = (req, res, next) => {
     const id = store.authenticate(bearer(req.header("authorization")));
@@ -373,28 +428,17 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
   const requireAccess: express.RequestHandler = (req, res, next) => {
     const deviceId = (req as express.Request & { deviceId?: string }).deviceId;
     if (!deviceId || !store.hasApprovedAccess(deviceId)) return res.status(403).json({
-      error: "Enter your DialDo access code in the Mac app to continue.", accessRequired: true
+      error: "Sign in with Google in the DialDo Mac app to continue.", signInRequired: true, accessRequired: false
     });
     next();
   };
 
-  app.post("/v1/access/verify", requireDevice, (req, res) => {
+  // Compatibility for older desktop versions; no invitation code is required.
+  // This confirms Google identity only, never payment entitlement.
+  app.post("/v1/access/verify", requireDevice, requireAccess, (req, res) => {
     const deviceId = (req as express.Request & { deviceId: string }).deviceId;
     const account = store.getAccountForDevice(deviceId);
-    if (!account) return res.status(409).json({ error: "Sign in with Google before entering an access code." });
-    if (account.accessApproved) return res.json({ approved: true, account });
-    const source = `${deviceId}:${req.header("cf-connecting-ip") || req.socket.remoteAddress || "unknown"}`;
-    const now = Date.now(); const recent = (accessFailures.get(source) ?? []).filter((time) => now - time < 60_000);
-    if (recent.length >= 5) return res.status(429).json({ error: "Too many incorrect access-code attempts. Wait one minute and try again." });
-    const input = z.object({ code: z.string().trim().min(4).max(128) }).parse(req.body);
-    if (!safeEqual(input.code, accountAccessCode)) {
-      recent.push(now); accessFailures.set(source, recent);
-      return res.status(403).json({ error: "That access code is not valid." });
-    }
-    accessFailures.delete(source);
-    const approved = store.approveAccountAccess(deviceId);
-    logger.info({ deviceId, accountId: approved.id }, "DialDo account access approved");
-    return res.json({ approved: true, account: approved });
+    return res.json({ approved: true, accessRequired: false, account, billing: billingPayload(deviceId) });
   });
 
   app.post("/v1/google/start", requireDevice, requireAccess, (req, res, next) => {
@@ -422,6 +466,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
 
   app.post("/v1/google/status", requireDevice, requireAccess, (req, res) => {
     const deviceId = (req as express.Request & { deviceId: string }).deviceId;
+    if (!requireEntitlement(deviceId, res)) return;
     const input = z.object({ attemptId: z.string().uuid(), secret: z.string().min(32).max(256) }).parse(req.body);
     cleanupWorkspaceAttempts();
     const attempt = workspaceAttempts.get(input.attemptId);
@@ -457,6 +502,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
       device: store.getDevice(deviceId), account: store.getAccountForDevice(deviceId),
       number: store.getNumberForDevice(deviceId)?.phoneNumber,
       accessApproved: store.hasApprovedAccess(deviceId),
+      accessRequired: false, subscriptionRequired: true,
       online: devices.get(deviceId)?.readyState === WebSocket.OPEN, billing: billingPayload(deviceId)
     });
   });
@@ -468,7 +514,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     return res.json({ account, number: store.getNumberForDevice(deviceId)?.phoneNumber, billing: billingPayload(deviceId) });
   });
 
-  app.get("/v1/billing", requireDevice, (req, res) => {
+  app.get("/v1/billing", requireDevice, requireAccess, (req, res) => {
     const deviceId = (req as express.Request & { deviceId: string }).deviceId;
     return res.json(billingPayload(deviceId));
   });
@@ -481,7 +527,8 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
       if (hasManageableSubscription(account)) return res.status(409).json({ error: "A subscription already exists. Use Manage billing instead." });
       const owner = store.getAccountForDevice(deviceId);
       return res.json(await createCheckoutSession(billing, {
-        deviceId, accountId: owner?.id, account, email: owner?.email ?? input.email
+        deviceId, accountId: owner?.id, account, email: owner?.email ?? input.email,
+        checkoutAttempt: store.getOrCreateCheckoutAttempt(deviceId, billing.stripePriceId ?? "", owner?.email ?? input.email)
       }));
     } catch (error) { next(error); }
   });
@@ -514,6 +561,9 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     try {
       if (!requireEntitlement(deviceId, res)) return;
       return await serializeClaim(async () => {
+        // A queued claim may outlive the account's payment or active device.
+        if (!store.hasApprovedAccess(deviceId)) return res.status(403).json({ error: "Sign in with Google to continue.", signInRequired: true });
+        if (!requireEntitlement(deviceId, res)) return;
         const input = z.object({ areaCode: z.coerce.number().int().min(200).max(999), acceptCharges: z.literal(true) }).parse(req.body);
         const existing = store.getNumberForDevice(deviceId);
         if (existing) return res.json({ phoneNumber: existing.phoneNumber, purchased: false, existing: true });
@@ -553,7 +603,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     if (!valid) return res.status(403).send("Invalid signature");
     const caller = String(req.body.From ?? "unknown"); const phone = String(req.body.To ?? ""); const route = store.getNumberByPhone(phone);
     if (!route) return res.type("text/xml").send("<Response><Say>This number is not assigned.</Say><Hangup/></Response>");
-    if (!store.hasApprovedAccess(route.deviceId)) return res.type("text/xml").send("<Response><Say>This DialDo account is not activated. Open the Mac app and enter the access code.</Say><Hangup/></Response>");
+    if (!store.hasApprovedAccess(route.deviceId)) return res.type("text/xml").send("<Response><Say>Sign in with Google in the DialDo Mac app to activate this computer.</Say><Hangup/></Response>");
     if (!entitlementFor(route.deviceId).allowed) return res.type("text/xml").send("<Response><Say>Your DialDo subscription needs attention. Open the app to reactivate service.</Say><Hangup/></Response>");
     const usage = store.getMonthlyUsage(route.deviceId);
     if (usage.callSeconds >= billing.maxCallMinutes * 60) return res.type("text/xml").send("<Response><Say>Your monthly calling allowance has been reached. Open the app for details.</Say><Hangup/></Response>");
@@ -576,7 +626,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     const url = new URL(request.url ?? "/", publicUrl); const credential = bearer(request.headers.authorization);
     if (url.pathname === "/v1/device-relay") {
       const deviceId = store.authenticate(credential);
-      if (!deviceId || !store.hasApprovedAccess(deviceId)) return socket.destroy();
+      if (!deviceId || !store.hasApprovedAccess(deviceId) || !entitlementFor(deviceId).allowed) return socket.destroy();
       return deviceWss.handleUpgrade(request, socket, head, (ws) => deviceWss.emit("connection", ws, request, deviceId));
     }
     const match = url.pathname.match(/^\/media-stream\/([a-f0-9]{64})$/);
@@ -596,6 +646,7 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     ws.send(JSON.stringify({ type: "ready" }));
     ws.on("message", (raw: import("ws").RawData) => {
       try {
+        if (!store.hasApprovedAccess(deviceId) || !entitlementFor(deviceId).allowed) return ws.close(4003, "An active paid Google account is required");
         const message = JSON.parse(raw.toString()) as { type?: string; callId?: string; frame?: string; code?: number; reason?: string };
         if (message.type === "heartbeat") return store.touch(deviceId);
         if (message.type === "call_end" && message.callId) {
@@ -621,7 +672,10 @@ export async function createControlPlane(rawOptions: NodeJS.ProcessEnv | Control
     const startedAt = Date.now();
     const timer = setTimeout(() => ws.close(1000, "Maximum call duration reached"), allowedSeconds * 1000);
     calls.set(callId, { ws, deviceId, timer, startedAt }); device.send(JSON.stringify({ type: "call_open", callId }));
-    ws.on("message", (raw: import("ws").RawData) => { if (device.readyState === WebSocket.OPEN) device.send(JSON.stringify({ type: "call_frame", callId, frame: raw.toString() })); });
+    ws.on("message", (raw: import("ws").RawData) => {
+      if (!store.hasApprovedAccess(deviceId) || !entitlementFor(deviceId).allowed) return ws.close(4003, "Subscription is no longer active");
+      if (device.readyState === WebSocket.OPEN) device.send(JSON.stringify({ type: "call_frame", callId, frame: raw.toString() }));
+    });
     ws.on("close", () => {
       clearTimeout(timer); calls.delete(callId);
       store.incrementMonthlyUsage(deviceId, "call_seconds", Math.max(1, Math.ceil((Date.now() - startedAt) / 1000)));
