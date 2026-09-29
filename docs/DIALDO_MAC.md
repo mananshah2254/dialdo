@@ -55,7 +55,7 @@ https://YOUR-STABLE-HOSTNAME/twilio/voice
 
 The Cloudflare Tunnel hostname must forward to `http://localhost:8787`. Paste the tunnel token into the setup assistant; DialDo supplies it to the bundled `cloudflared` process through its environment, writes local logs with owner-only permissions, and restarts the tunnel if it exits.
 
-Do not copy shared provider credentials to customer Macs. Managed mode keeps them on the authenticated gateway and rate-limits the narrow proxy operations. Shared accounts still create a common spending and abuse boundary, so use provider alerts, geographic restrictions, and per-user budgets before public enrollment.
+Do not copy shared provider credentials to customer Macs. Managed mode keeps them on the authenticated gateway and rate-limits the narrow proxy operations. Shared accounts still create a common spending and abuse boundary, so maintain provider alerts, geographic restrictions, and per-user budgets for every enrollment.
 
 An existing legacy `com.callpilot.agent` LaunchAgent may already own port 8787. DialDo checks for that exact service, stops it with `launchctl`, waits for the port, and retries. A different process is left untouched and produces a startup error instead. The legacy `com.callpilot.tunnel` may remain active during migration; do not run it together with DialDo's token-managed tunnel permanently.
 

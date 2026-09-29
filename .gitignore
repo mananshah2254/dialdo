@@ -1,6 +1,9 @@
 node_modules/
 dist/
 .env
+.env.*
+!.env.example
+!.env.control-plane.example
 .DS_Store
 agentic-calls-data/
 control-plane-data/
@@ -10,3 +13,11 @@ release/
 release-live/
 vendor/cloudflared/*/
 *.log
+*.sqlite
+*.sqlite-*
+*.db
+*.pem
+*.p12
+*.p8
+*.key
+*.mobileprovision

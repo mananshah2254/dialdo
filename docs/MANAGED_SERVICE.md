@@ -34,7 +34,7 @@ Do not run the same Cloudflare hostname as independent tunnels to several Macs. 
 5. Keep one gateway instance while it uses SQLite and in-memory WebSocket presence. Back up `/data/control-plane.sqlite` with SQLite-aware tooling. Multiple replicas require shared routing/presence infrastructure and are intentionally not enabled by this build.
 6. In Google Cloud, configure the OAuth consent screen, enable Gmail, Calendar, and Drive APIs, and create an OAuth 2.0 **Web application** client. Add only `https://voice.gitpixelpush.com/v1/auth/google/callback` as the authorized redirect URI, then store its credentials as `GOOGLE_AUTH_CLIENT_ID` and `GOOGLE_AUTH_CLIENT_SECRET`. Account login requests only OpenID, email, and profile. The separate optional Email & Calendar button requests only `gmail.send`, `calendar.events`, and `drive.file`; its refresh token is delivered once to that Mac's Keychain and is not retained in the gateway database.
 7. In Stripe, create one recurring USD price for **$9.99/month**, enable the hosted Customer Portal, and add a webhook endpoint at `https://voice.gitpixelpush.com/v1/stripe/webhook` for `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, and `customer.subscription.deleted`. Store the resulting secret values as `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, and `STRIPE_WEBHOOK_SECRET`.
-8. Configure provider spend alerts, a 15-minute maximum call duration, AI limits and Twilio geographic permissions before public distribution. Request limits alone are not a dollar budget.
+8. Maintain provider spend alerts, a 15-minute maximum call duration, AI limits and Twilio geographic permissions. Request limits alone are not a dollar budget.
 
 ## Paid subscription behavior
 
@@ -44,7 +44,7 @@ Do not run the same Cloudflare hostname as independent tunnels to several Macs. 
 - The $9.99 plan defaults to 60 call minutes, 1,000 AI requests, and 50 SMS/MMS notifications per calendar month. These are cost-protection allowances, not unlimited usage. Change the `BILLING_MAX_*` variables only after reviewing real margins.
 - Checkout and the Customer Portal are Stripe-hosted; DialDo never receives or stores full card details. Webhook signatures are verified, event IDs prevent duplicate processing, stale subscription events cannot overwrite newer state, and renewal dates are read from Stripe's current item-level billing periods.
 - Stripe customers and subscriptions are linked to the immutable DialDo account ID derived from Google's stable `sub` identity, not to an email address or one Mac installation. A reinstall therefore retains paid status even when the Google email address changes.
-- Cancellation remains active through the paid period reported by Stripe. This build does not automatically release the dedicated Twilio number on cancellation; establish a clearly disclosed retention/release policy before public launch.
+- Cancellation remains active through the paid period reported by Stripe. This build does not automatically release the dedicated Twilio number on cancellation; establish and disclose a retention/release policy as an ongoing service obligation.
 
 The central API exposes only these product-specific operations:
 

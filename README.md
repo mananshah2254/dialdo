@@ -12,7 +12,7 @@ Examples:
 - “Open YouTube, search for a football stream, and play one result.”
 - “Find the Q3 presentation and email it to me.”
 
-> **Project status:** This working tree prepares public paid signup: Google sign-in, $9.99/month, no invitation code and no free trial. The linked 0.2.6 installer predates this change; a gateway deployment and new signed/notarized desktop release are required. See [model research](docs/MODEL_RESEARCH.md) and [rollout checks](docs/PUBLIC_PAID_ROLLOUT.md).
+> **Status:** DialDo 0.2.7 is the current public Mac release. Managed signup uses Google sign-in and a $9.99/month subscription before number assignment; there is no invitation code or free trial. The signed installer and update feed are published in [DialDo downloads](https://github.com/mananshah2254/dialdo-downloads/releases/latest). See [model research](docs/MODEL_RESEARCH.md) and [service checks](docs/PUBLIC_PAID_ROLLOUT.md).
 
 [Website](https://dialdo.com) · [Download the latest DialDo for Mac](https://github.com/mananshah2254/dialdo-downloads/releases/latest/download/DialDo-for-Mac.dmg) · [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Costs](docs/COSTS.md)
 
@@ -77,7 +77,7 @@ The important idea is that **the public phone service and the private computer a
 | **OpenAI text-to-speech** | Produces the agent’s short spoken replies | It keeps the phone conversation natural without making the Mac synthesize audio |
 | **Railway + Docker** | Keeps the shared gateway online | Calls must be answered even when no website or developer computer is open |
 | **WebSockets** | Relays live audio and call events between the gateway and the correct Mac | A Mac can connect outward without opening a public inbound port |
-| **SQLite** | Stores accounts and subscriptions on the gateway and task history locally | It is lightweight, inexpensive, and requires no separate database server for the beta |
+| **SQLite** | Stores accounts and subscriptions on the gateway and task history locally | It is lightweight and requires no separate database server for the current single-instance gateway |
 | **Google OAuth** | Provides Google sign-in and optional Gmail, Calendar, and Drive permissions | Users can keep one account identity across reinstalls without sharing a password |
 | **Stripe** | Runs Checkout, subscriptions, and the billing portal | DialDo never needs to store card numbers |
 | **Playwright + macOS automation** | Controls existing Chrome sessions and approved Mac applications | Semantic tools are fast; visual automation remains available for unfamiliar interfaces |
@@ -211,7 +211,7 @@ The main groups are:
 | Google | OAuth client ID, secret, redirect URI, and optional refresh token |
 | Notifications | `NOTIFY_CHANNEL`, `NOTIFY_TO`, and optional email webhook |
 | Managed device | `CONTROL_PLANE_URL`, `DEVICE_ID`, `DEVICE_TOKEN` |
-| Billing | Stripe key, price, webhook secret, launch date, grace period, and monthly limits |
+| Billing | Stripe key, price, webhook secret, grace period, and monthly limits |
 
 Store production secrets in Railway or another deployment secret manager. Do not put keys in source code, screenshots, support messages, or release files. If a key is exposed, rotate it immediately.
 
@@ -230,7 +230,7 @@ At a high level:
 7. Configure the Stripe webhook and hosted Customer Portal.
 8. Confirm `GET /health` reports the required services as configured.
 
-The beta intentionally runs one gateway instance because active device presence is held in memory and account data is stored in SQLite. Multiple gateway replicas require shared presence/routing and a network database.
+The current service runs one gateway instance because active device presence is held in memory and account data is stored in SQLite. Multiple gateway replicas require shared presence/routing and a network database.
 
 Read [Managed service deployment](docs/MANAGED_SERVICE.md) before changing production infrastructure.
 
@@ -319,7 +319,7 @@ Third-party plugins run as trusted local code. Review them before installation.
 - **Phone regulations:** Number availability, identity checks, emergency-address rules, taxes, and messaging registration vary by country.
 - **Operating cost:** Dedicated numbers, call minutes, speech, AI, SMS, hosting, card processing, and support are ongoing costs.
 - **Mac distribution:** Public builds are Developer ID signed and notarized, but each new release must still pass the documented signature, notarization, and Gatekeeper checks before publication.
-- **Scaling:** The beta gateway is one stateful instance. Production scale requires a shared database, shared device presence, abuse controls, account deletion/export, monitoring, backups, and incident procedures.
+- **Scaling:** The gateway is one stateful instance. Larger deployments require a shared database, shared device presence, abuse controls, account deletion/export, monitoring, backups, and incident procedures.
 
 ## Testing and release checklist
 
@@ -353,5 +353,11 @@ Then verify:
 - [Operations](docs/OPERATIONS.md)
 - [Cost model](docs/COSTS.md)
 - [Telephony options](docs/telephony-options.md)
+
+## License and contributions
+
+DialDo's source code is licensed under [AGPL-3.0-only](LICENSE), Copyright © 2026 Manan Shah. You may study, modify, and self-host it under that license. The managed DialDo service remains a paid offering because it supplies phone numbers, hosted call routing, AI usage, billing, and support; this repository does not include production credentials or customer data. The DialDo name and logo are not offered as a separate trademark license.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development and pull-request guidance. Report security issues privately using [GitHub's vulnerability reporting](https://github.com/mananshah2254/dialdo/security/advisories/new), following [SECURITY.md](SECURITY.md); do not open a public issue containing an exploit or credential.
 
 The separate marketing website is maintained in the [`dialdo-site`](https://github.com/mananshah2254/dialdo-site) repository. Public installers are published through [`dialdo-downloads`](https://github.com/mananshah2254/dialdo-downloads).

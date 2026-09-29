@@ -1,12 +1,12 @@
 # Cost model
 
-> Historical July 2026 estimate. The launch offer below has ended and model prices have changed. Use [September model research](MODEL_RESEARCH.md) for current costs and [public-paid rollout](PUBLIC_PAID_ROLLOUT.md) for the new $9.99/no-trial flow.
+> Historical July 2026 cost estimates below are illustrative, not current provider quotes or a margin guarantee. The current managed plan is $9.99/month with no free trial. Use [September model research](MODEL_RESEARCH.md) and [service checks](PUBLIC_PAID_ROLLOUT.md) for the current model routing and signup flow.
 
 Research updated: July 29, 2026. USD, US local numbers, excluding taxes, regulatory fees, carrier surcharges, and human maintenance.
 
 ## Customer price and margin guardrails
 
-DialDo Personal is **free through August 15, 2026**, then **$9.99/month per account, one active Mac, and one dedicated number**. No card is required during the launch period; customers can optionally add one early, with billing beginning after the free cutoff. The included fair-use limits are 60 call minutes, 1,000 managed AI requests, and 50 SMS/MMS notifications per calendar month.
+DialDo Personal is **$9.99/month per account**, including one active Mac and one dedicated number. Payment is required before a number is assigned; there is no free trial. The default monthly allowances are 60 call minutes, 1,000 managed AI requests, and 50 SMS/MMS notifications, subject to the server-side AI budget. The estimates in this document were prepared before the current Astra routing and should not be used as current profit forecasts.
 
 At Stripe's standard US online-card rate of 2.9% + $0.30, a successful $9.99 domestic-card charge has an estimated $0.59 processing fee. Under the Terra reasoning and local-speech floor below, estimated service cost is roughly $3.42/user/month, leaving about $5.98 gross contribution before refunds, taxes, disputes, support, maintenance, and usage above the assumptions. Cloud speech, screenshot-heavy control, SMS, and hosted search can raise cost materially, so the plan uses measured fair-use limits rather than an unlimited promise.
 
@@ -27,7 +27,7 @@ At Stripe's standard US online-card rate of 2.9% + $0.30, a successful $9.99 dom
 - Email notifications by Gmail, not SMS
 - Existing computer and internet connection
 
-## Selected low-cost production path
+## Historical low-cost baseline
 
 | Component | Unit price | Monthly/user |
 |---|---:|---:|

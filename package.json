@@ -2,6 +2,7 @@
   "name": "dialdo",
   "version": "0.2.7",
   "private": true,
+  "license": "AGPL-3.0-only",
   "description": "A local-first voice agent that turns phone calls into secure computer actions.",
   "author": "DialDo",
   "engines": {
@@ -49,6 +50,7 @@
   },
   "overrides": {
     "@noble/hashes": "1.8.0",
+    "brace-expansion@^1.1.0": "1.1.21",
     "exceljs": {
       "uuid": "^11.1.1"
     }
@@ -61,7 +63,7 @@
     "electron-builder": "^26.15.3",
     "tsx": "^4.20.3",
     "typescript": "^5.8.3",
-    "vitest": "^3.2.4"
+    "vitest": "^5.0.2"
   },
   "build": {
     "appId": "com.dialdo.mac",
