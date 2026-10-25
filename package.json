@@ -59,7 +59,7 @@
     "@types/express": "^5.0.3",
     "@types/node": "^24.0.14",
     "@types/ws": "^8.18.1",
-    "electron": "^41.7.1",
+    "electron": "^42.11.16",
     "electron-builder": "^26.15.3",
     "tsx": "^4.20.3",
     "typescript": "^5.8.3",
