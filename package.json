@@ -63,7 +63,7 @@
     "electron-builder": "^26.15.3",
     "tsx": "^4.20.3",
     "typescript": "^5.8.3",
-    "vitest": "^5.0.2"
+    "vitest": "^5.0.5"
   },
   "build": {
     "appId": "com.dialdo.mac",
