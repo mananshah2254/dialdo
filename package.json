@@ -46,7 +46,7 @@
     "playwright-core": "^1.55.0",
     "twilio": "^6.0.2",
     "ws": "^8.18.3",
-    "zod": "^3.25.76"
+    "zod": "^4.6.6"
   },
   "overrides": {
     "@noble/hashes": "1.8.0",
